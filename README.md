@@ -143,8 +143,11 @@ looksmax.org (середина 4, один балл = одно стандарт�
 - **Детекция:** FaceLandmarker (`tasks-vision`, IMAGE mode), 468 точек, локально в браузере,
   файлы библиотеки — свои (`vendor/mediapipe/`), не CDN.
 - **ИИ-анализ:** Cloudflare Worker → OpenRouter, модель **`google/gemini-3.7-flash`**
-  (`MODEL_MAIN`), запасная — **`x-ai/grok-4.3`** (`MODEL_BACKUP`, одна попытка, если основная
-  отказалась). Параметры: `temperature: 0`, `top_p: 1`, `reasoning: { effort: 'low' }`,
+  (`MODEL_MAIN`), запасные — **`x-ai/grok-4.3`**, затем **`openai/gpt-6-luna`** (`MODEL_BACKUPS`, по одной
+  попытке, если предыдущая отказалась: пустой ответ, ошибка фильтра или короткий текстовый отказ;
+  с 29.11.2026, Luna — $0.0013 за разбор). Запасным уходит промпт с проверкой возраста
+  (`UNDERAGE` → `E-AGE`). Каждый провал анализа с цепочкой моделей пишется в KV:
+  `wrangler kv key get aifail --binding RATE_LIMIT --remote` (последние 100, 30 дней). Параметры: `temperature: 0`, `top_p: 1`, `reasoning: { effort: 'low' }`,
   `seed = 1337 + номер попытки`, `max_tokens` 2600 (тизер 1800), до 3 ретраев.
   **Провайдер пинится** (`provider.order = ['google-ai-studio']`) — без пина OpenRouter
   раскидывает одинаковые запросы по разным бэкендам и seed не соблюдается: замер 28.09.2026

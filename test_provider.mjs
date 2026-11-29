@@ -8,7 +8,7 @@ const pick = (re) => { const m = w.match(re); assert.ok(m, 'не нашёл: ' +
 
 const buildBodySrc = pick(/  const buildBody = \(attempt\) => \{[\s\S]*?\n  \};/);
 const build = new Function('model', 'isTeaser', 'stable', 'sessionId', 'messages', 'backupMessages = messages', `
-  const MODEL_BACKUP = 'x-ai/grok-4.3';
+  const MODEL_MAIN = 'google/gemini-3.7-flash';
   ${buildBodySrc}
   return (attempt) => JSON.parse(buildBody(attempt));
 `);
@@ -43,3 +43,49 @@ assert.match(w, /const AGE_GUARD = '[^']*under 18[^']*UNDERAGE/, 'проверк
 assert.match(w, /usedBackup && \/\^\\W\*UNDERAGE/, 'ответ UNDERAGE превращается в отказ E-AGE');
 
 console.log('пин провайдера: все проверки прошли');
+
+assert.deepEqual(build('openai/gpt-6-luna', false, true, 's', MAIN_MSG, BACKUP_MSG)(0).messages, BACKUP_MSG, 'вторая запасная — тоже с проверкой возраста');
+
+// Цепочка запасных (29.11.2026): Gemini → Grok → Luna. Гоняем сам цикл запросов на подставном fetch.
+const loopSrc = pick(/  let data, lastErr = 'unknown'[\s\S]*?\n  \}\n(?=  \/\/ Запасная увидела)/);
+const MOD_SRC = pick(/^const MOD_WORDS = .*$/m) + '\n' + pick(/^function isModerationError.*$/m);
+const runLoop = async (replies) => {
+  const seen = [];
+  const fetch = async (_u, o) => { const b = JSON.parse(o.body); seen.push(b.model); const r = replies[seen.length - 1] ?? replies.at(-1);
+    return { status: r.status || 200, text: async () => JSON.stringify(r.body) }; };
+  const f = new Function('fetch', 'setTimeout', 'console', `${MOD_SRC}
+    const MODEL_MAIN = 'google/gemini-3.7-flash', MODEL_BACKUPS = ['x-ai/grok-4.3', 'openai/gpt-6-luna'];
+    let model = MODEL_MAIN; const isTeaser = false, env = {};
+    const buildBody = (attempt) => JSON.stringify({ model, seed: attempt });
+    return (async () => { ${loopSrc}; return { data, lastErr, emptyKind, usedBackup, trail }; })();`);
+  const r = await f(fetch, (fn) => fn(), { log() {} });
+  return { ...r, seen };
+};
+const ok = { body: { choices: [{ message: { content: 'HARMONY: 5.0 ' + 'x'.repeat(300) }, finish_reason: 'stop' }] } };
+const modErr = (m) => ({ status: 403, body: { error: { message: m } } });
+const empty = { body: { choices: [{ message: { content: '' }, finish_reason: 'stop' }] } };
+const shortNo = { body: { choices: [{ message: { content: "I'm sorry, I can't help with that." }, finish_reason: 'stop' }] } };
+
+let r = await runLoop([modErr('Request blocked by safety filter'), modErr('Content violates usage guidelines. Failed check: SAFETY_CHECK'), ok]);
+assert.deepEqual(r.seen, ['google/gemini-3.7-flash', 'x-ai/grok-4.3', 'openai/gpt-6-luna'], 'оба фильтра отказали → Luna: ' + r.seen);
+assert.ok(r.data?.choices?.[0]?.message?.content, 'Luna дала разбор');
+assert.equal(r.trail.length, 2, 'в след попали оба отказа');
+
+r = await runLoop([empty, empty, ok]);
+assert.deepEqual(r.seen, ['google/gemini-3.7-flash', 'x-ai/grok-4.3', 'openai/gpt-6-luna'], 'тихие отказы тоже идут по цепочке');
+
+r = await runLoop([modErr('safety'), { status: 500, body: {} }, { status: 500, body: {} }, { status: 500, body: {} }]);
+assert.ok(!/safety/.test(r.lastErr), 'причина Google не переживает смену модели: ' + r.lastErr);
+
+r = await runLoop([modErr('safety'), modErr('safety'), shortNo]);
+assert.equal(r.data, null, 'короткий текстовый отказ запасной не отдаётся как разбор');
+assert.equal(r.emptyKind, 'refusal', 'и считается отказом (E-REF, без списания)');
+
+r = await runLoop([{ status: 502, body: { error: { message: 'upstream' } } }]);
+assert.equal(r.seen.length, 4, 'обычный сбой — по-прежнему четыре попытки в основную: ' + r.seen.length);
+assert.ok(r.seen.every((m) => m === 'google/gemini-3.7-flash'), 'обычный сбой не уводит на запасную');
+
+r = await runLoop([ok]);
+assert.equal(r.seen.length, 1, 'удачный ответ — один запрос');
+assert.ok(!r.usedBackup);
+console.log('test_provider OK');

@@ -513,7 +513,9 @@ async function analyze(request, env) {
   // сидит большинство. Дешевле grok почти вдвое. Grok уходит в запас — он проверен
   // и не отказывается, а цена там роли не играет: запасной срабатывает редко.
   const MODEL_MAIN = 'google/gemini-3.7-flash';
-  const MODEL_BACKUP = 'x-ai/grok-4.3';
+  // 29.11.2026: запасных две. Grok тоже режет кадры своим фильтром (E-MOD ~30 в день и после
+  // 21.11), Luna (gpt-6-luna) отказов на замерах не давала и стоит $0.0013 за разбор.
+  const MODEL_BACKUPS = ['x-ai/grok-4.3', 'openai/gpt-6-luna'];
   let model = MODEL_MAIN;
 
   const buildBody = (attempt) => {
@@ -531,7 +533,7 @@ async function analyze(request, env) {
       // без них модель отвечает по шаблону, а отказ на негодном кадре не срабатывает.
       reasoning: { effort: 'low' },
       session_id: sessionId,
-      messages: model === MODEL_BACKUP ? backupMessages : messages,
+      messages: model === MODEL_MAIN ? messages : backupMessages,
     };
     // Пин провайдера. Без него OpenRouter раскидывает одинаковые запросы по разным
     // бэкендам модели, и seed на чужом бэкенде не соблюдается.
@@ -564,8 +566,20 @@ async function analyze(request, env) {
     ? rateFacesSeparately(env, MODEL_MAIN, imgs, body.ratePrompt)
     : null;
 
-  let data, lastErr = 'unknown', lastStatus = 0, emptyKind = null, usedBackup = false;
-  for (let attempt = 0; attempt < 4; attempt++) {
+  let data, lastErr = 'unknown', lastStatus = 0, emptyKind = null, usedBackup = false, backupIdx = 0;
+  // След каждой неудачной попытки — в KV (aifail), чтобы причину E-MOD/E-REF было видно без tail.
+  const trail = [];
+  // Следующая запасная. Причину прошлой модели стираем: раньше, если Grok падал без текста
+  // ошибки, на экран уходил отказ Google и всё считалось E-MOD.
+  const nextBackup = (why) => {
+    if (backupIdx >= MODEL_BACKUPS.length) return false;
+    const from = model;
+    model = MODEL_BACKUPS[backupIdx++]; usedBackup = true;
+    emptyKind = null; lastErr = 'unknown'; lastStatus = 0;
+    console.log('AI switching to backup model', JSON.stringify({ from, to: model, why }));
+    return true;
+  };
+  for (let attempt = 0; attempt < 6; attempt++) {
     let status = 0;
     try {
       const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -578,7 +592,17 @@ async function analyze(request, env) {
       try { data = JSON.parse(raw); }
       catch { data = null; lastErr = `http ${status}: ${raw.slice(0, 120)}`; }
     } catch (err) { lastErr = err.message; data = null; }
-    if (data?.choices?.[0]?.message?.content) break;
+    {
+      const c = String(data?.choices?.[0]?.message?.content || '').trim();
+      // Запасная может отказать текстом («I can't help…») — не отдаём его как разбор и не списываем.
+      if (c && model !== MODEL_MAIN && c.length < 200 && !/^\W*UNDERAGE\b/i.test(c)) {
+        trail.push({ model, status, fin: 'text-refusal', err: c.slice(0, 160), raw: '' });
+        data = null;
+        if (nextBackup('text refusal')) continue;
+        emptyKind = 'refusal'; break;
+      }
+      if (c) break;
+    }
 
     // Диагностика в `wrangler tail`: без неё пустые ответы неотличимы друг от друга.
     console.log('AI empty response', JSON.stringify({
@@ -589,6 +613,9 @@ async function analyze(request, env) {
       raw: data ? JSON.stringify(data).slice(0, 400) : null,
     }));
 
+    trail.push({ model, status, fin: data?.choices?.[0]?.finish_reason ?? null,
+      err: String((typeof data?.error === 'string' ? data.error : data?.error?.message) || (data ? '' : lastErr)).slice(0, 160),
+      raw: String(data?.error?.metadata?.raw || '').slice(0, 160) });
     const choice = data?.choices?.[0];
     if (choice) {
       const fin = choice.finish_reason;
@@ -600,11 +627,7 @@ async function analyze(request, env) {
     // Отказ основной модели — не приговор фото: у запасной другие фильтры, и то, что
     // одна отклонила, вторая нередко разбирает спокойно. Пробуем ровно один раз.
     // Балл при этом придёт по чужой калибровке, но отчёт лучше отсутствия отчёта.
-    if (emptyKind === 'refusal' && !usedBackup) {
-      usedBackup = true; emptyKind = null; model = MODEL_BACKUP;
-      console.log('AI switching to backup model', JSON.stringify({ from: MODEL_MAIN, to: MODEL_BACKUP }));
-      continue;
-    }
+    if (emptyKind === 'refusal' && nextBackup('refusal')) continue;
     if (emptyKind) break;
 
     // error у OpenRouter приходит и объектом, и строкой — плюс отдельно тянем HTTP-статус,
@@ -618,15 +641,13 @@ async function analyze(request, env) {
     // три повтора в ту же модель и затем E-MOD: 186 таких за неделю 15-21.11. Повтор того
     // же кадра в тот же фильтр ничего не даёт — сразу на запасную, ровно один раз.
     if (isModerationError(lastErr)) {
-      if (!usedBackup) {
-        usedBackup = true; model = MODEL_BACKUP;
-        console.log('AI switching to backup model', JSON.stringify({ from: MODEL_MAIN, to: MODEL_BACKUP, why: 'moderation error' }));
-        continue;
-      }
+      if (nextBackup('moderation error')) continue;
       break;
     }
 
-    if (attempt < 3) await new Promise(r => setTimeout(r, 700));
+    // Обычные сбои — те же четыре попытки, что и раньше; лишние две только для смены модели.
+    if (attempt >= 3) break;
+    await new Promise(r => setTimeout(r, 700));
   }
   // Запасная увидела на фото, возможно, несовершеннолетнего: разбора нет, ничего не списано.
   if (usedBackup && /^\W*UNDERAGE\b/i.test(String(data?.choices?.[0]?.message?.content || '').trim())) {
@@ -643,7 +664,8 @@ async function analyze(request, env) {
     if (earlyPaid) await env.RATE_LIMIT.put(`credits:${tgid}`, String(credits));
     const ru = body.lang !== 'en';
     // Что именно случилось — в лог, чтобы по коду со скриншота найти запрос.
-    console.log('AI failed', JSON.stringify({ emptyKind, lastStatus, lastErr: String(lastErr).slice(0, 200), isTeaser }));
+    console.log('AI failed', JSON.stringify({ emptyKind, lastStatus, lastErr: String(lastErr).slice(0, 200), isTeaser, trail }));
+    await logAiFail(env, { t: Date.now(), emptyKind, lastErr: String(lastErr).slice(0, 200), trail }).catch(() => {});
     if (emptyKind === 'refusal') {
       return json({ error: 'model', code: 'E-REF', text: ru
         ? 'Модель отклонила это фото — такое бывает с нечётким кадром, сильными фильтрами или когда в кадре не одно лицо. Попробуйте другое: лицо крупно и анфас, хорошее освещение, без фильтров и посторонних.'
@@ -4074,6 +4096,12 @@ async function mediaWebhook(request, env) {
 }
 
 // ─── Тикеты (открытые обращения) и лог транзакций — общие JSON-списки в KV ───
+// Последние 100 провалов анализа с цепочкой моделей: `wrangler kv key get aifail --remote`.
+async function logAiFail(env, rec) {
+  const list = await getList(env, 'aifail');
+  list.unshift(rec);
+  await putList(env, 'aifail', list.slice(0, 100), 30 * 24 * 3600);
+}
 async function getList(env, key) {
   const raw = await env.RATE_LIMIT.get(key);
   try { return raw ? JSON.parse(raw) : []; } catch { return []; }
