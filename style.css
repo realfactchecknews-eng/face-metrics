@@ -3281,3 +3281,9 @@ html.ds-lock,html.ds-lock body{overflow:hidden}
 #dossier .ds-tag{border-radius:100px;padding:2px 9px}
 #dossier .ds-plate,#dossier .ds-row,#dossier figure{border-radius:14px}
 @media (min-width:500px){#dossier .ds-frame{border-radius:18px}}
+
+/* «4 столпа» в отчёте (29.11.2026): переиспользуем полосы категорий, свои — только мелочи */
+.pillars-card .pil-term { font-size: .7em; letter-spacing: .08em; color: var(--text-dim); text-transform: uppercase; margin-left: 6px; }
+.pillars-card .score-val i { font-style: normal; color: var(--text-dim); font-size: .75em; }
+.pillars-card .pil-row:first-of-type .score-val { font-size: 1.35em; color: var(--accent); }
+.pillars-card .pil-locked .score-val { font-size: .85em; color: var(--text-dim); }

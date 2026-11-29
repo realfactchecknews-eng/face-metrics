@@ -85,6 +85,9 @@ var I18N = {
     scanning: "Scanning face geometry…",
     scoreEyebrow: "OVERALL SCORE · PSL RATING",
     recsEyebrow: "LOOKSMAXXING RECOMMENDATIONS",
+    pilEyebrow: "THE FOUR PILLARS", pilHarm: "Harmony", pilAng: "Angularity", pilDim: "Dimorphism", pilMisc: "Features (misc)",
+    pilNote: "Your PSL is built from these four: harmony 32%, angularity 20%, dimorphism 20%, features 28%. 50% harmony is an average face.",
+    pilLocked: "in the full report",
     catHarmony: "Harmony", catAngularity: "Jawline / Cheekbones", catDimorphism: "Masculinity",
     catSymmetry: "Symmetry", catEyes: "Eyes", catMouth: "Mouth / Lips", catNose: "Nose", catEars: "Ears",
     potEyebrow: "YOUR APPEARANCE, NOT YOUR PSL",
@@ -228,6 +231,9 @@ var I18N = {
     scanning: "Сканирование геометрии лица…",
     scoreEyebrow: "ОБЩАЯ ОЦЕНКА · PSL РЕЙТИНГ",
     recsEyebrow: "РЕКОМЕНДАЦИИ ПО ЛУКСМАКСИНГУ",
+    pilEyebrow: "4 СТОЛПА ОЦЕНКИ", pilHarm: "Гармония", pilAng: "Угловатость", pilDim: "Диморфизм", pilMisc: "Особенности",
+    pilNote: "Из этих четырёх считается твой PSL: гармония 32%, угловатость 20%, диморфизм 20%, особенности 28%. 50% гармонии — обычное лицо.",
+    pilLocked: "в полном разборе",
     catHarmony: "Гармония", catAngularity: "Джоулайн и скулы", catDimorphism: "Маскулинность",
     catSymmetry: "Симметрия", catEyes: "Глаза", catMouth: "Рот и губы", catNose: "Нос", catEars: "Уши",
     potEyebrow: "ВНЕШНИЙ ВИД, А НЕ PSL",
@@ -2807,6 +2813,44 @@ function renderPotential(parsed) {
   });
 }
 
+// «4 столпа» датасета (Harmony / Angularity / Dimorphism / Misc) — по просьбам пользователей
+// 29.11.2026. Те же числа, из которых считается PSL (PILLAR_WEIGHTS), просто показаны под
+// терминами форума: раньше угловатость и диморфизм шли как «Джоулайн и скулы» и «Маскулинность»,
+// а Misc одним числом не показывался вовсе. Гармония в процентах = HARMONY × 10: «5 — обычный
+// человек» даёт 50%, как и принято на форуме. По точкам лица её НЕ считаем — замер 23.11:
+// пропорции из точек оценку не предсказывают, было бы два спорящих числа.
+// На тизере особенности закрыты: они собираются из категорий, которые тизер не показывает.
+function pillarValues(p) {
+  if (!p || typeof p.HARMONY !== "number" || typeof p.ANGULARITY !== "number" || typeof p.DIMORPHISM !== "number") return null;
+  var misc = 0, k;
+  for (k in FEATURE_WEIGHTS) { if (typeof p[k] !== "number") return null; misc += p[k] * FEATURE_WEIGHTS[k]; }
+  return { harm: p.HARMONY, ang: p.ANGULARITY, dim: p.DIMORPHISM, misc: Math.round(misc * 10) / 10 };
+}
+function renderPillars(parsed, isTeaser) {
+  var box = document.getElementById("pillarsBlock");
+  if (!box) return;
+  var v = pillarValues(parsed && parsed.pillars);
+  if (!v) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  var rows = [
+    ["pilHarm", "Harmony", v.harm, Math.round(v.harm * 10) + "%"],
+    ["pilAng", "Angularity", v.ang, v.ang.toFixed(1) + "<i>/10</i>"],
+    ["pilDim", "Dimorphism", v.dim, v.dim.toFixed(1) + "<i>/10</i>"],
+    ["pilMisc", "Misc", isTeaser ? null : v.misc, isTeaser ? "&#128274; " + t("pilLocked") : v.misc.toFixed(1) + "<i>/10</i>"],
+  ];
+  box.innerHTML = '<span class="eyebrow">' + t("pilEyebrow") + '</span>' + rows.map(function (r) {
+    return '<div class="score-row pil-row' + (r[2] === null ? ' pil-locked' : '') + '">' +
+      '<div class="score-row-header"><span class="score-name">' + t(r[0]) +
+      (lang() === "ru" ? ' <small class="pil-term">' + r[1] + '</small>' : '') + '</span>' +
+      '<span class="score-val">' + r[3] + '</span></div>' +
+      '<div class="score-bar-track"><div class="score-bar-fill" data-w="' + (r[2] === null ? 0 : r[2] * 10) + '" style="width:0%"></div></div></div>';
+  }).join("") + '<p class="prop-note">' + t("pilNote") + '</p>';
+  box.classList.remove("hidden");
+  setTimeout(function () {
+    box.querySelectorAll(".pil-row").forEach(function (row) { row.classList.add("visible"); });
+    box.querySelectorAll(".score-bar-fill").forEach(function (f) { f.style.width = f.getAttribute("data-w") + "%"; });
+  }, 250);
+}
+
 function renderAIReport(text, skipSideEffects, isTeaser) {
   var parsed  = parseAIReport(text);
   // Модель иногда возвращает шаблон с нулями вместо оценок — так она отказывается,
@@ -2846,6 +2890,7 @@ function renderAIReport(text, skipSideEffects, isTeaser) {
   renderProportions(window._fmLandmarks, window._fmMetrics && window._fmMetrics.pose);
   try { renderMeshBlock(isTeaser, skipSideEffects); } catch (e) { console.error(e); } // украшение не должно ломать отчёт
   renderRadar(parsed.categories);
+  renderPillars(parsed, isTeaser);
   var tierEl = document.getElementById("tierBadge");
   if (tierEl) {
     if (parsed.overall !== null) {
