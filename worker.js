@@ -124,6 +124,7 @@ export default {
     // в /admin-stats/data (POST) — там уже настоящая проверка секрета.
     if (request.method === 'GET') {
       if (path === '/admin-stats') return adminStatsPage();
+      if (path.startsWith('/go/')) return await adcastClick(env, path.slice(4));
       return new Response('Not found', { status: 404 });
     }
     if (request.method !== 'POST') return cors('Method not allowed', 405);
@@ -165,6 +166,8 @@ export default {
   },
   // Cron Trigger (см. [triggers] в wrangler.toml) — раз в час проверяет истёкшие розыгрыши.
   async scheduled(event, env, ctx) {
+    // Ежеминутный крон — только рассылка (/adcast), остальное раз в час.
+    if (event.cron === ADCAST_CRON) { ctx.waitUntil(adcastTick(env)); return; }
     ctx.waitUntil(checkGiveawayDraw(env));
     ctx.waitUntil(progressCron(env));
     ctx.waitUntil(trackCron(env));
@@ -2289,6 +2292,11 @@ async function tgWebhook(request, env, ctx) {
   //   /post Текст кнопки | https://ссылка
   // Идёт copyMessage, а не sendMessage: так сохраняется ровно то форматирование, эмодзи и
   // разметка, которые ты набрал в клиенте, — их не нужно переэкранировать.
+  if (text.startsWith('/adcast') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+    await adcastCommand(env, ctx, chat, text.slice(7).trim(), msg.reply_to_message);
+    return new Response('ok');
+  }
+
   if (text.startsWith('/post') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
     const src = msg.reply_to_message;
     const m = text.slice(5).match(/^\s*(\S.*?)\s*\|\s*(https:\/\/\S+)\s*$/);
@@ -3559,6 +3567,117 @@ async function bulkDiscountRun(env, pct, todo, totalKnown) {
 }
 
 // Первое касание — фиксируем реферера за пользователем один раз и считаем клик по ссылке.
+// ─────────────────────────── Рекламная рассылка по боту (/adcast) ───────────────────────────
+// 30.11.2026. Старый /broadcast шлёт всех в одном ответе на вебхук: на тысячах людей он
+// обрывается, а Telegram повторяет апдейт — получаются дубли (в июле похожая рассылка
+// умерла на 144 из 3775). Здесь пачки по ADCAST_BATCH уходят из ежеминутного крона.
+// Номер пачки берём из времени (минута от старта), а не из счётчика в KV: KV на чтение
+// отстаёт до минуты, и счётчик дал бы дубли.
+// ponytail: если крон пропустит минуту, эта пачка не уйдёт — в /adcast status видно
+// «отправлено N из M»; догонять пропуски, если такое начнёт случаться.
+const ADCAST_CRON = '* * * * *';
+const ADCAST_BATCH = 200;      // ~600 обращений за тик: отправка + nomail + язык, под лимитом 1000
+const ADCAST_GROUP = 25;       // параллельно за секунду — ниже лимита Telegram 30/с
+
+function adcastKb(env, job) {
+  return { inline_keyboard: [
+    [{ text: job.btn, url: `https://api.facerate.online/go/${job.id}` }],
+    [{ text: '🔕 Не присылать рекламу', callback_data: 'nomail' }],
+  ] };
+}
+
+async function adcastCommand(env, ctx, chat, arg, reply) {
+  const say = (text) => tgApi(env, 'sendMessage', { chat_id: chat, text });
+  const job = JSON.parse(await env.RATE_LIMIT.get('bc:job') || 'null');
+  if (arg === 'status') {
+    if (!job) return say('Рассылок не было.');
+    return say(await adcastStatus(env, job));
+  }
+  if (arg === 'stop') {
+    if (!job || job.status !== 'run') return say('Нечего останавливать.');
+    job.status = 'stop'; await env.RATE_LIMIT.put('bc:job', JSON.stringify(job));
+    return say('⏹ Остановлено (пачка, что уже идёт, дойдёт до конца).\n\n' + await adcastStatus(env, job));
+  }
+  if (arg === 'go') {
+    const d = JSON.parse(await env.RATE_LIMIT.get('bc:draft') || 'null');
+    if (!d) return say('Сначала черновик: ответь на пост командой /adcast Текст кнопки | https://ссылка');
+    if (job && job.status === 'run') return say('Уже идёт рассылка. /adcast status или /adcast stop');
+    const work = (async () => {
+      const ids = await collectAllUserIds(env);
+      // Старт через 2 минуты: список должен успеть разойтись по KV до первой пачки.
+      const j = { ...d, status: 'run', total: ids.length, startAt: Date.now() + 120000, batches: Math.ceil(ids.length / ADCAST_BATCH) };
+      await env.RATE_LIMIT.put(`bc:ids:${d.id}`, JSON.stringify(ids), { expirationTtl: 30 * 864e2 });
+      await env.RATE_LIMIT.put('bc:job', JSON.stringify(j));
+      await env.RATE_LIMIT.delete('bc:draft');
+      await say(`🚀 Рассылка ${d.id}: ${ids.length} человек, старт через 2 минуты, ~${j.batches} мин.\nСтатус: /adcast status, стоп: /adcast stop`);
+    })().catch((e) => say('⚠️ Не запустилась: ' + String(e && e.message || e).slice(0, 200)));
+    if (ctx) ctx.waitUntil(work); else await work;
+    return say('⏳ Собираю список получателей...');
+  }
+  const m = arg.match(/^(\S.*?)\s*\|\s*(https:\/\/\S+)$/);
+  if (!reply || !m) {
+    return say('Рекламная рассылка по боту:\n\n'
+      + '1) Пришли мне пост целиком (текст, картинка, «Реклама. … erid: …»)\n'
+      + '2) Ответь на него: /adcast Текст кнопки | https://ссылка\n'
+      + '   — я пришлю тебе пробник, как его увидят люди\n'
+      + '3) /adcast go — запуск (пачками по 200 в минуту, только RU, без отписавшихся)\n\n'
+      + '/adcast status — сколько ушло и сколько кликов\n/adcast stop — остановить');
+  }
+  const d = { id: Date.now().toString(36), from: chat, mid: reply.message_id, btn: m[1].slice(0, 64), url: m[2], created: Date.now() };
+  await env.RATE_LIMIT.put('bc:draft', JSON.stringify(d), { expirationTtl: 3 * 864e2 });
+  const r = await tgApi(env, 'copyMessage', { chat_id: chat, from_chat_id: chat, message_id: d.mid, reply_markup: adcastKb(env, d) });
+  return say(r?.ok ? '☝️ Так увидят люди. Кнопка ведёт через наш счётчик кликов. Запуск: /adcast go'
+    : `⚠️ Пробник не отправился: ${r?.description || 'ошибка'}`);
+}
+
+async function adcastStatus(env, job) {
+  let sent = 0, fail = 0, skip = 0, done = 0;
+  const rs = await Promise.all(Array.from({ length: job.batches || 0 }, (_, k) => env.RATE_LIMIT.get(`bc:r:${job.id}:${k}`)));
+  for (const raw of rs) if (raw) { const r = JSON.parse(raw); sent += r.sent; fail += r.fail; skip += r.skip; done++; }
+  const clicks = parseInt(await env.RATE_LIMIT.get(`bc:clk:${job.id}`) || '0', 10);
+  const st = { run: '▶️ идёт', stop: '⏹ остановлена', done: '✅ закончена' }[job.status] || job.status;
+  return `📣 Рассылка ${job.id} — ${st}\nПачек: ${done} из ${job.batches}\n`
+    + `Доставлено: ${sent}\nНе доставлено (заблокировали бота и т.п.): ${fail}\nПропущено (отписка / не RU): ${skip}\n`
+    + `Всего в списке: ${job.total}\nКликов по кнопке: ${clicks}${sent ? ` (${(clicks / sent * 100).toFixed(1)}%)` : ''}`;
+}
+
+async function adcastTick(env) {
+  const job = JSON.parse(await env.RATE_LIMIT.get('bc:job') || 'null');
+  if (!job || job.status !== 'run') return;
+  const k = Math.floor((Date.now() - job.startAt) / 60000);
+  if (k < 0) return;
+  if (k >= job.batches) {
+    job.status = 'done'; await env.RATE_LIMIT.put('bc:job', JSON.stringify(job));
+    await tgApi(env, 'sendMessage', { chat_id: job.from, text: await adcastStatus(env, job) });
+    return;
+  }
+  if (await env.RATE_LIMIT.get(`bc:r:${job.id}:${k}`)) return;   // эту пачку уже отправили
+  const ids = JSON.parse(await env.RATE_LIMIT.get(`bc:ids:${job.id}`) || '[]').slice(k * ADCAST_BATCH, (k + 1) * ADCAST_BATCH);
+  const r = { sent: 0, fail: 0, skip: 0 };
+  const kb = adcastKb(env, job);
+  for (let i = 0; i < ids.length; i += ADCAST_GROUP) {
+    await Promise.all(ids.slice(i, i + ADCAST_GROUP).map(async (id) => {
+      const [no, lang] = await Promise.all([env.RATE_LIMIT.get(`nomail:${id}`), env.RATE_LIMIT.get(`lang:${id}`)]);
+      if (no || lang === 'en') { r.skip++; return; }
+      const res = await tgApi(env, 'copyMessage', { chat_id: id, from_chat_id: job.from, message_id: job.mid, reply_markup: kb });
+      if (res?.ok) r.sent++; else r.fail++;
+    }));
+    await new Promise((res) => setTimeout(res, 1000));
+  }
+  await env.RATE_LIMIT.put(`bc:r:${job.id}:${k}`, JSON.stringify(r), { expirationTtl: 30 * 864e2 });
+}
+
+// Клик по кнопке рекламы: считаем и уводим на сайт рекламодателя.
+// ponytail: счётчик read-modify-write, одновременные клики теряют единицы — для отчёта хватает.
+async function adcastClick(env, id) {
+  const job = JSON.parse(await env.RATE_LIMIT.get('bc:job') || 'null')
+    || JSON.parse(await env.RATE_LIMIT.get('bc:draft') || 'null');
+  if (!job || job.id !== id) return new Response('Not found', { status: 404 });
+  const key = `bc:clk:${id}`;
+  await env.RATE_LIMIT.put(key, String(parseInt(await env.RATE_LIMIT.get(key) || '0', 10) + 1), { expirationTtl: 90 * 864e2 });
+  return Response.redirect(job.url, 302);
+}
+
 // Собирает уникальные tgid из всех KV-префиксов, где встречается id пользователя —
 // используется только для /broadcast. Новых пользователей (после деплоя этой фичи) полностью
 // покрывает user:tgid (пишется на каждое входящее сообщение); задним числом подтягиваем ещё
