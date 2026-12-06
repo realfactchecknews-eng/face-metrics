@@ -60,6 +60,8 @@ const HUD_TOKENS = [
 ];
 
 /* ═══════════════════  i18n: английский по умолчанию, RU опционально  ═══════════════════ */
+// Логотип Telegram (Simple Icons, CC0): круг с самолётиком, цвет — currentColor.
+var TG_IC = '<svg class="tg-ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>';
 var I18N = {
   en: {
     begin: "START ANALYSIS",
@@ -140,10 +142,10 @@ var I18N = {
     demoCta: "Upload your photo",
     meshNote: "Drag to turn, pinch to zoom. Computed on your device, the photo goes nowhere.",
     pwGeoAbove: "above average", pwGeoNear: "near average", pwGeoBelow: "below average",
-    pwLoginBtn: "<span class='tg-ic'>✈</span> Log in with Telegram",
+    pwLoginBtn: TG_IC + " Log in with Telegram",
     pwSubTitle: "Unlock your result for free",
     pwSubSub: "Subscribing to our channel gives you 1 free analysis every week.",
-    pwSubBtn: "<span class='tg-ic'>✈</span> Subscribe to the channel",
+    pwSubBtn: TG_IC + " Subscribe to the channel",
     pwSubCheck: "I subscribed — show my result",
     pwPayTitle: "Free analysis used for this week",
     pwPaySub: "Pick a package — card, SBP or Telegram Stars on the next step. Or come back next week for a free one.",
@@ -152,7 +154,7 @@ var I18N = {
     packP1: "1 analysis", packP5: "5 analyses", perUnit: "per analysis", bestValue: "best value", packH1: "Hour unlimited", packD1: "Day unlimited", packM1: "Month unlimited", packGpdf: "Guide (PDF)",
     waitTg: "Waiting for Telegram…",
     waitTgHint: "Usually 10–30 sec, sometimes up to a minute — don't close this page",
-    loginBtn: "<span class='tg-ic'>✈</span> Log in with Telegram",
+    loginBtn: TG_IC + " Log in with Telegram",
     chipSub: "subscribe to channel → 1 free/week", chipFree: "free this week: ", chipCredits: "credits: ",
     chipUnlim: "👑 Unlimited until ",
     gateHint: "After subscribing, come back and press “Analyze” again.",
@@ -285,10 +287,10 @@ var I18N = {
     demoCta: "Загрузить своё фото",
     meshNote: "Крути пальцем, щипком приближай. Посчитано на твоём устройстве, фото никуда не уходит.",
     pwGeoAbove: "выше среднего", pwGeoNear: "около среднего", pwGeoBelow: "ниже среднего",
-    pwLoginBtn: "<span class='tg-ic'>✈</span> Войти через Telegram",
+    pwLoginBtn: TG_IC + " Войти через Telegram",
     pwSubTitle: "Открой результат бесплатно",
     pwSubSub: "Подписка на наш канал даёт 1 бесплатный анализ каждую неделю.",
-    pwSubBtn: "<span class='tg-ic'>✈</span> Подписаться на канал",
+    pwSubBtn: TG_IC + " Подписаться на канал",
     pwSubCheck: "Я подписался — показать результат",
     pwPayTitle: "Бесплатный анализ на этой неделе использован",
     pwPaySub: "Выбери пакет — оплата картой, СБП или звёздами на следующем шаге. Или возвращайся на следующей неделе за бесплатным.",
@@ -297,7 +299,7 @@ var I18N = {
     packP1: "1 анализ", packP5: "5 анализов", perUnit: "за анализ", bestValue: "выгоднее", packH1: "Безлимит на час", packD1: "Безлимит на день", packM1: "Безлимит на месяц", packGpdf: "Гайд (PDF)",
     waitTg: "Жду подтверждения в Telegram…",
     waitTgHint: "Обычно 10–30 сек, иногда до минуты — не закрывайте страницу",
-    loginBtn: "<span class='tg-ic'>✈</span> Войти через Telegram",
+    loginBtn: TG_IC + " Войти через Telegram",
     chipSub: "подпишись на канал → 1 free/неделю", chipFree: "бесплатных на неделе: ", chipCredits: "кредиты: ",
     chipUnlim: "👑 Безлимит до ",
     gateHint: "После подписки вернись и нажми «Анализировать» ещё раз.",
@@ -403,6 +405,8 @@ function applyLang() {
   ];
   TXT.forEach(function(p){ var el = document.querySelector(p[0]); if (el) el.textContent = t(p[1]); });
   HTML.forEach(function(p){ var el = document.querySelector(p[0]); if (el) el.innerHTML = t(p[1]); });
+  var tgb = document.querySelector(".tg-login-btn");
+  if (tgb && !tgb.disabled) tgb.innerHTML = t("loginBtn");
   // Универсальный перевод по data-i18n
   document.querySelectorAll("[data-i18n]").forEach(function(el){ el.textContent = t(el.getAttribute("data-i18n")); });
   // hints профиля (их два <p>)
