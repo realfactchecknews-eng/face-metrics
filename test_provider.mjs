@@ -48,7 +48,7 @@ assert.deepEqual(build('openai/gpt-6-luna', false, true, 's', MAIN_MSG, BACKUP_M
 
 // Цепочка запасных (29.11.2026): Gemini → Grok → Luna. Гоняем сам цикл запросов на подставном fetch.
 const loopSrc = pick(/  let data, lastErr = 'unknown'[\s\S]*?\n  \}\n(?=  \/\/ Запасная увидела)/);
-const MOD_SRC = pick(/^const MOD_WORDS = .*$/m) + '\n' + pick(/^function isModerationError.*$/m);
+const MOD_SRC = pick(/^const MOD_WORDS = .*$/m) + '\n' + pick(/^function isGatewayBlock.*$/m) + '\n' + pick(/^function isModerationError.*$/m);
 const runLoop = async (replies) => {
   const seen = [];
   const fetch = async (_u, o) => { const b = JSON.parse(o.body); seen.push(b.model); const r = replies[seen.length - 1] ?? replies.at(-1);
@@ -88,4 +88,11 @@ assert.ok(r.seen.every((m) => m === 'google/gemini-3.7-flash'), 'обычный 
 r = await runLoop([ok]);
 assert.equal(r.seen.length, 1, 'удачный ответ — один запрос');
 assert.ok(!r.usedBackup);
+r = await runLoop([modErr('Access denied by security policy.')]);
+assert.deepEqual(r.seen, ['google/gemini-3.7-flash'], 'отказ OpenRouter — без бесполезных запасных: ' + r.seen);
+assert.match(r.lastErr, /security policy/);
+
+r = await runLoop([modErr('This model is not available in your region.'), ok]);
+assert.deepEqual(r.seen, ['google/gemini-3.7-flash', 'x-ai/grok-4.3'], 'регион Google → запасная');
+assert.ok(r.data?.choices?.[0]?.message?.content);
 console.log('test_provider OK');

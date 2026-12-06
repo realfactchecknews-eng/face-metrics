@@ -213,12 +213,18 @@ const REPORT_CACHE_VER = 'v2';
 // Слова, по которым ошибка провайдера — это отказ фильтра, а не сбой. Тот же список решает,
 // уходить ли на запасную модель (см. цикл запросов в анализе).
 const MOD_WORDS = ['moderation', 'flagged', 'safety', 'policy', 'content_filter', 'prohibited'];
+function isGatewayBlock(msg) { return /security policy/i.test(String(msg || '')); }
 function isModerationError(msg) { const e = String(msg || '').toLowerCase(); return MOD_WORDS.some((x) => e.includes(x)); }
 function explainAiError(status, lastErr, L) {
   const e = String(lastErr || '').toLowerCase();
   const ru = L !== 'en';
   const has = (...w) => w.some((x) => e.includes(x));
   // Порядок важен: сначала то, что человек может исправить сам.
+  if (isGatewayBlock(e)) {
+    return { code: 'E-POL', text: ru
+      ? 'Сервис ИИ отклонил это фото по правилам безопасности. Так бывает с фото несовершеннолетних и откровенными кадрами. Анализ не списан — пришлите другое фото: взрослое лицо крупно, в одежде, без посторонних.'
+      : 'The AI service rejected this photo under its safety rules. This happens with photos of minors and revealing shots. Nothing was charged — send another photo: an adult face close up, clothed, nobody else in frame.' };
+  }
   if (isModerationError(e)) {
     return { code: 'E-MOD', text: ru
       ? 'Фото отклонено фильтром модели. Чаще всего так бывает с детскими и неоднозначными кадрами. Попробуйте другое фото: взрослое лицо, анфас, без посторонних.'
@@ -643,6 +649,11 @@ async function analyze(request, env) {
     // Фильтр провайдера отклонил запрос ошибкой (а не пустым ответом). Раньше тут шли ещё
     // три повтора в ту же модель и затем E-MOD: 186 таких за неделю 15-21.11. Повтор того
     // же кадра в тот же фильтр ничего не даёт — сразу на запасную, ровно один раз.
+    // «Access denied by security policy» — отказ самого OpenRouter, до любой модели: журнал
+    // aifail 04-06.12 — 95 из 100 провалов, у всех трёх моделей один и тот же 403. Запасные
+    // тут бесполезны. «Not available in your region» — регион бэкенда Google, у Grok/Luna его нет.
+    if (isGatewayBlock(lastErr)) break;
+    if (/not available in your region/i.test(lastErr) && nextBackup('region')) continue;
     if (isModerationError(lastErr)) {
       if (nextBackup('moderation error')) continue;
       break;

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 const w = readFileSync(new URL('./worker.js', import.meta.url), 'utf8');
 const pick = (re) => { const m = w.match(re); assert.ok(m, 'не нашёл в worker.js: ' + re); return m[0]; };
 const { explainAiError, msgKind, isModerationError } = new Function(
-  pick(/^const MOD_WORDS = .*$/m) + '\n' + pick(/^function isModerationError.*$/m) + '\n'
+  pick(/^const MOD_WORDS = .*$/m) + '\n' + pick(/^function isGatewayBlock.*$/m) + '\n' + pick(/^function isModerationError.*$/m) + '\n'
   + pick(/^function explainAiError[\s\S]*?^\}/m) + '\n' + pick(/^function msgKind[\s\S]*?^\}/m)
   + '\nreturn { explainAiError, msgKind, isModerationError };')();
 
@@ -86,3 +86,7 @@ for (const m of ['Image rejected by moderation', 'content_filter triggered', 'Re
 for (const m of ['http 502', 'Rate limit exceeded', 'timeout', 'insufficient credits', null])
   assert.ok(!isModerationError(m), 'не отказ фильтра: ' + m);
 
+// 06.12.2026: «Access denied by security policy» — отказ OpenRouter, свой код, а не E-MOD.
+assert.equal(explainAiError(403, 'Access denied by security policy.', 'ru').code, 'E-POL');
+assert.equal(explainAiError(403, 'Request blocked by SAFETY settings', 'ru').code, 'E-MOD');
+console.log('E-POL: ок');
