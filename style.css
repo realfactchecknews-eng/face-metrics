@@ -1272,6 +1272,24 @@ canvas {
 #errorPhotoBtn { margin-top: 14px; }
 .teaser-upsell-btn:hover { opacity: 0.9; transform: translateY(-1px); }
 
+/* Липкая полоса полного разбора (A/B с 06.12.2026, tzBarOn в app.js) */
+.tz-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 900;
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  background: rgba(10,10,10,0.94); border-top: 1px solid rgba(196,164,107,0.45);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  transition: transform .25s ease, opacity .25s ease;
+}
+.tz-bar[hidden] { display: none; }
+.tz-bar.tz-bar-off { transform: translateY(110%); opacity: 0; pointer-events: none; }
+.tz-bar-tx { flex: 1 1 auto; min-width: 0; color: var(--text-bright); font-size: 0.86rem; line-height: 1.3; }
+.tz-bar-btn {
+  flex: 0 0 auto; background: var(--accent); color: #0a0a0a; border: none;
+  padding: 11px 16px; border-radius: 12px; font-family: inherit; font-size: 0.9rem; cursor: pointer;
+}
+@media (max-width: 380px) { .tz-bar { flex-direction: column; align-items: stretch; gap: 8px; } .tz-bar-tx { text-align: center; } }
+
 .recs-list {
   list-style: none;
   padding: 0;

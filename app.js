@@ -190,7 +190,7 @@ var I18N = {
     labelSym: "Symmetry", labelLips: "Lips / Cheekbones",
     shareCardTag: "PSL RATING · facerate.ru", shareText: "My PSL rating — facerate.ru",
     errNoFace: "Couldn't find a face in this photo. What usually helps: face close-up and straight to the camera, nothing covering the eyes, even light from the front, no filters.",
-    offerLine: "% off any plan — ends in", offerBtn: "Unlock full report with discount",
+    tzBar: "Unlocked 2 of 8 categories", offerLine: "% off any plan — ends in", offerBtn: "Unlock full report with discount",
     errGeneric: "Analysis error. Try refreshing the page.",
     emptyAnswer: "Empty response.",
     cashbackToast: "🎁 Cashback! +1 free analysis for every 5 credits you buy and spend.",
@@ -335,7 +335,7 @@ var I18N = {
     labelSym: "Симметрия", labelLips: "Губы / Скулы",
     shareCardTag: "PSL РЕЙТИНГ · facerate.ru", shareText: "Мой PSL рейтинг — facerate.ru",
     errNoFace: "Не нашли лицо на фото. Чаще всего помогает: лицо крупно и прямо в камеру, глаза ничем не закрыты, ровный свет спереди, без фильтров.",
-    offerLine: "% на любой тариф — осталось", offerBtn: "Открыть полный разбор со скидкой",
+    tzBar: "Открыто 2 из 8 категорий", offerLine: "% на любой тариф — осталось", offerBtn: "Открыть полный разбор со скидкой",
     errGeneric: "Ошибка при анализе. Попробуйте обновить страницу.",
     emptyAnswer: "Пустой ответ.",
     cashbackToast: "🎁 Кешбэк! +1 бесплатный анализ за каждые 5 купленных и потраченных.",
@@ -2988,20 +2988,66 @@ function showTeaserUpsell() {
     el.textContent = fmtLeft(left);
   }, 1000);
   var btn = box.querySelector(".teaser-upsell-btn");
-  if (btn) btn.addEventListener("click", function() {
-    var acc = getAccount(); if (!acc) return;
-    fetch(WORKER_URL + "/me", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: acc.token }),
-    }).then(function(r){ return r.json(); }).then(function(st){
-      if (!st.error) showPaywall("pay", st, "teaser");
-    }).catch(function(){});
-  });
+  if (btn) btn.addEventListener("click", openTeaserPaywall);
+  // «Увидели оффер» считается при отрисовке, а карточка стоит девятым блоком: tz_seen — она
+  // правда попала на экран. С 06.12 половине — липкая полоса снизу (tzBarOn), шаги с «_b».
+  tzWatchCard(box);
+  if (tzBarOn()) showTzBar(offer);
+}
+
+function openTeaserPaywall() {
+  var acc = getAccount(); if (!acc) return;
+  fetch(WORKER_URL + "/me", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: acc.token }),
+  }).then(function(r){ return r.json(); }).then(function(st){
+    if (!st.error) showPaywall("pay", st, "teaser");
+  }).catch(function(){});
+}
+
+// A/B 50/50 (06.12.2026): кнопку полного разбора открывали 3% — она девятым блоком внизу.
+// Вариант браузера в localStorage, как у досье; контроль = общий шаг минус шаг с «_b».
+var TZBAR_SHARE = 0.5;
+function tzBarOn() {
+  try {
+    var v = localStorage.getItem("fm-tzbar");
+    if (v !== "1" && v !== "0") { v = Math.random() < TZBAR_SHARE ? "1" : "0"; localStorage.setItem("fm-tzbar", v); }
+    return v === "1";
+  } catch (e) { return false; }
+}
+function tzStep(step) { fmStep(step); if (tzBarOn()) fmStep(step + "_b"); }
+var _tzIO = null;
+function tzWatchCard(box) {
+  if (_tzIO) _tzIO.disconnect();
+  if (!("IntersectionObserver" in window)) return;
+  _tzIO = new IntersectionObserver(function (es) {
+    es.forEach(function (e) {
+      if (e.isIntersecting) tzStep("tz_seen");
+      var bar = document.getElementById("tzBar");
+      // Карточка на экране — полоса не дублирует её.
+      if (bar) bar.classList.toggle("tz-bar-off", e.isIntersecting);
+    });
+  }, { threshold: 0.4 });
+  _tzIO.observe(box);
+}
+function showTzBar(offer) {
+  var bar = document.getElementById("tzBar");
+  // Внутри #aiReport, а не в body: ушли с результата (новое фото, назад, дуэль) — отчёт скрыт,
+  // и полоса прячется вместе с ним без правки каждого выхода.
+  if (!bar) { bar = document.createElement("div"); bar.id = "tzBar"; bar.className = "tz-bar"; (document.getElementById("aiReport") || document.body).appendChild(bar); }
+  bar.innerHTML = '<span class="tz-bar-tx">🔒 ' + t("tzBar") + '</span>' +
+    '<button class="tz-bar-btn" type="button">' + (offer ? t("offerBtn") : t("teaserBtn")) + '</button>';
+  bar.querySelector("button").addEventListener("click", openTeaserPaywall);
+  bar.hidden = false;
+  tzStep("tz_seen");
 }
 
 function hideTeaserUpsell() {
   var box = document.getElementById("teaserUpsell");
   if (box) { box.classList.add("hidden"); box.innerHTML = ""; }
+  var bar = document.getElementById("tzBar");
+  if (bar) bar.hidden = true;
+  if (_tzIO) { _tzIO.disconnect(); _tzIO = null; }
 }
 
 // Молча шлёт карточку отчёта в Telegram сразу после анализа, если юзер залогинен через ТГ —
@@ -4249,7 +4295,7 @@ var _pwMode = null;            // "teaser" — пейволл открыт кн�
 // и человек писал в поддержку «оплатил, а полного разбора нет».
 function rerunFullReport() {
   if (!_lastAnalysis || !frontImg) return;
-  fmStep("tz_rerun");
+  tzStep("tz_rerun");
   callAI(_lastAnalysis.metrics, _lastAnalysis.shapeInfo);
 }
 var _gateBusy = false;
@@ -4390,9 +4436,9 @@ function showPaywall(state, st, mode) {
     // Две аудитории с разным намерением: «открыть этот разбор» и «кончился бесплатный анализ».
     // Раньше шли одним шагом, и 12% выбора тарифа было средним по ним.
     var pickStep = null;
-    if (_pwMode === "teaser") { fmStep("pw_teaser"); pickStep = "tz_pick"; _afterGate = rerunFullReport; }
+    if (_pwMode === "teaser") { tzStep("pw_teaser"); pickStep = "tz_pick"; _afterGate = rerunFullReport; }
     else if (_pendingAnalysis) { fmStep("pw_gate"); pickStep = "gate_pick"; }
-    function picked() { fmStep("pack_pick"); if (pickStep) fmStep(pickStep); }
+    function picked() { fmStep("pack_pick"); if (pickStep === "tz_pick") tzStep(pickStep); else if (pickStep) fmStep(pickStep); }
     var packs = (st && st.packs) || {
       p1: { stars: 45, rub: 70, lavaRub: 70, oldStars: 39, oldRub: 62, oldLavaRub: 62 },
       p5: { stars: 99, rub: 149, lavaRub: 149, oldStars: 99, oldRub: 149, oldLavaRub: 149 },
