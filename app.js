@@ -143,6 +143,14 @@ var I18N = {
     meshNote: "Drag to turn, pinch to zoom. Computed on your device, the photo goes nowhere.",
     pwGeoAbove: "above average", pwGeoNear: "near average", pwGeoBelow: "below average",
     pwLoginBtn: TG_IC + " Log in with Telegram",
+    gpSub: "See it now with no sign-up, or get it free through Telegram.",
+    gpPay: "See my score now",
+    gpPayHint: "Card or SBP · no sign-up · full report straight away",
+    gpFree: TG_IC + " Free via Telegram",
+    gpFreeHint: "Log in and subscribe to the channel — 1 free analysis a week",
+    gpPayTitle: "Pick a package",
+    gpPaySub: "No sign-up. Analyses stay in this browser — link Telegram later so you don't lose them.",
+    guestName: "Guest", linkTg: TG_IC + " Link Telegram", chipGuest: "no Telegram",
     pwSubTitle: "Unlock your result for free",
     pwSubSub: "Subscribing to our channel gives you 1 free analysis every week.",
     pwSubBtn: TG_IC + " Subscribe to the channel",
@@ -288,6 +296,14 @@ var I18N = {
     meshNote: "Крути пальцем, щипком приближай. Посчитано на твоём устройстве, фото никуда не уходит.",
     pwGeoAbove: "выше среднего", pwGeoNear: "около среднего", pwGeoBelow: "ниже среднего",
     pwLoginBtn: TG_IC + " Войти через Telegram",
+    gpSub: "Узнай прямо сейчас без регистрации или получи бесплатно через Telegram.",
+    gpPay: "Узнать балл сейчас",
+    gpPayHint: "Картой или СБП · без регистрации · сразу полный разбор",
+    gpFree: TG_IC + " Бесплатно через Telegram",
+    gpFreeHint: "Вход и подписка на канал — 1 бесплатный анализ в неделю",
+    gpPayTitle: "Выбери пакет",
+    gpPaySub: "Без регистрации. Анализы хранятся в этом браузере — привяжи Telegram, чтобы не потерять.",
+    guestName: "Гость", linkTg: TG_IC + " Привязать Telegram", chipGuest: "без Telegram",
     pwSubTitle: "Открой результат бесплатно",
     pwSubSub: "Подписка на наш канал даёт 1 бесплатный анализ каждую неделю.",
     pwSubBtn: TG_IC + " Подписаться на канал",
@@ -3820,7 +3836,8 @@ function updateQuotaChip(freeLeft, credits, subscribed, unlimUntil) {
   }
   var parts = [];
   if (_lastAccountStatus && _lastAccountStatus.holder) parts.push("🟡 холдер: " + _lastAccountStatus.holderFreeLeft + "/день");
-  if (!subscribed) parts.push(t("chipSub"));
+  if (_lastAccountStatus && _lastAccountStatus.guest) parts.push(t("chipGuest"));
+  else if (!subscribed) parts.push(t("chipSub"));
   else parts.push(t("chipFree") + freeLeft);
   parts.push(t("chipCredits") + credits);
   q.textContent = parts.join(" · ");
@@ -3842,8 +3859,20 @@ function renderAccount(status) {
   var av = document.getElementById("accAvatar");
   if (status.user.photo_url) { av.src = status.user.photo_url; av.style.display = ""; }
   else av.style.display = "none";
-  document.getElementById("accName").textContent =
+  document.getElementById("accName").textContent = status.guest ? t("guestName") :
     status.user.username ? "@" + status.user.username : (status.user.first_name || "Пользователь");
+  // Гостю: звёзды, TON и «выйти» (это потеря купленного) скрыты, вместо них — привязка Telegram.
+  ["buyP1", "buyP5", "tonWalletBtn", "accLogout"].forEach(function (id) {
+    var el = document.getElementById(id); if (el) el.classList.toggle("hidden", !!status.guest);
+  });
+  var link = document.getElementById("accLinkTg");
+  if (status.guest && !link) {
+    link = document.createElement("button");
+    link.id = "accLinkTg"; link.type = "button"; link.className = "acc-buy acc-link-tg";
+    link.addEventListener("click", function () { startTgLogin(link); });
+    document.querySelector("#accLoggedIn .acc-actions").appendChild(link);
+  }
+  if (link) { link.classList.toggle("hidden", !status.guest); if (!link.disabled) link.innerHTML = t("linkTg"); }
   updateQuotaChip(status.freeLeft, status.credits, status.subscribed, status.unlimUntil);
   renderWalletBtn(status);
   // Числа на быстрых кнопках покупки — всегда из живого ответа сервера, не хардкод.
@@ -4079,9 +4108,10 @@ function pollTgLogin(code, btn) {
     }
     fetch(WORKER_URL + "/authpoll", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: code }),
+      body: JSON.stringify({ code: code, guest: guestToken() }),
     }).then(function(r){ return r.json(); }).then(function(st){
       if (st && st.token) {
+        if (guestToken()) fmStep("gp_link");
         clearInterval(_authPollTimer); _authPollTimer = null;
         localStorage.removeItem(TG_LOGIN_PENDING_KEY);
         saveAccount(st);
@@ -4101,7 +4131,7 @@ function pollTgLogin(code, btn) {
 // Если страницу пересобрало (вернулись из встроенного браузера ТГ) — докручиваем
 // незавершённый логин автоматически, без повторного нажатия кнопки.
 function resumeTgLoginIfPending() {
-  if (getAccount() || _authPollTimer) return;
+  if ((getAccount() && !guestToken()) || _authPollTimer) return;
   var raw = localStorage.getItem(TG_LOGIN_PENDING_KEY);
   if (!raw) return;
   var pending; try { pending = JSON.parse(raw); } catch (e) { return; }
@@ -4126,11 +4156,11 @@ function onLoginSuccess(st) {
   if (pw && !pw.classList.contains("hidden")) {
     // Страница жива и анализ ждёт за гейтом — сохранённая копия фото больше не нужна.
     if (_afterGate === startAI && _pendingAnalysis) clearResumePhotos();
-    fmStep("auth_ok"); if (dossierSeen()) fmStep("auth_ok_d");
+    fmStep("auth_ok"); if (dossierSeen()) fmStep("auth_ok_d"); if (guestPaySeen()) fmStep("auth_ok_g");
     pwRecheck();
     return;
   }
-  if (resumeSavedAnalysis()) { fmStep("auth_ok"); if (dossierSeen()) fmStep("auth_ok_d"); return; }
+  if (resumeSavedAnalysis()) { fmStep("auth_ok"); if (dossierSeen()) fmStep("auth_ok_d"); if (guestPaySeen()) fmStep("auth_ok_g"); return; }
   var lock = document.getElementById("pgLocked");
   if (lock && !lock.hidden && typeof pgLoad === "function") pgLoad();
 }
@@ -4223,7 +4253,7 @@ function buyPack(pack, btn, payMethod) {
   if (btn) { btn.disabled = true; btn.textContent = t("invoiceCreating"); }
   fetch(WORKER_URL + "/buy", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: acc.token, pack: pack, lang: lang(), method: payMethod || "stars", src: TG_MINI ? "mini" + (/^ads_\w{1,20}$/.test(TG_MINI.start || "") ? ":" + TG_MINI.start : "") : "site" + dossierTag() }),
+    body: JSON.stringify({ token: acc.token, pack: pack, lang: lang(), method: payMethod || "stars", src: TG_MINI ? "mini" + (/^ads_\w{1,20}$/.test(TG_MINI.start || "") ? ":" + TG_MINI.start : "") : "site" + dossierTag() + guestTag() }),
   }).then(function(r){ return r.json(); }).then(function(d){
     if (btn) btn.disabled = false;
     if (d.error || !d.link) { if (btn) btn.textContent = t("invoiceErr"); return; }
@@ -4328,7 +4358,7 @@ function gateThenAI(metrics, shapeInfo) {
     }
     renderAccount(st);
     if ((st.unlimUntil && st.unlimUntil > Date.now()) || st.freeLeft > 0 || st.credits > 0) { hidePaywall(); runAfterGate(); }
-    else if (!st.subscribed) { fmStep("gate_sub"); showPaywall("sub"); }
+    else if (!st.subscribed && !st.guest) { fmStep("gate_sub"); showPaywall("sub"); }
     else { fmStep("gate_pay"); showPaywall("pay", st); }
   }).catch(function(){ runAfterGate(); }); // сеть легла — пусть решает воркер
 }
@@ -4420,7 +4450,14 @@ function showPaywall(state, st, mode) {
     return b;
   }
 
-  if (state === "auth") {
+  if (state === "auth" && guestPayOn()) {
+    fmStep("gp_show");
+    try { sessionStorage.setItem("fm-gp-seen", "1"); } catch (e) {}
+    title.textContent = t("pwReady");
+    sub.textContent = t("gpSub");
+    btn(t("gpPay") + "<small class='pw-btn-hint'>" + t("gpPayHint") + "</small>", "pw-btn pw-btn-main pw-btn-stack", function(b){ guestStart(b); });
+    btn(t("gpFree") + "<small class='pw-btn-hint'>" + t("gpFreeHint") + "</small>", "pw-btn pw-btn-ghost pw-btn-stack", function(b){ startTgLogin(b); });
+  } else if (state === "auth") {
     title.textContent = t("pwReady");
     sub.textContent = t("pwLoginSub");
     btn(t("pwLoginBtn"), "pw-btn pw-btn-main", function(b){ startTgLogin(b); });
@@ -4498,6 +4535,7 @@ function showPaywall(state, st, mode) {
     // Шаг 1: тарифы с ценой в валюте витрины.
     function packBtn(id) {
       var p = packs[id]; if (!p) return;
+      if (st && st.guest && p.type && p.type !== "credits" && p.type !== "unlim") return;   // гайд выдаёт бот
       var method = shown, unit = unitOf(method);
       var price = payPrice(id, p, method) + unit;
       var was = "";
@@ -4528,8 +4566,9 @@ function showPaywall(state, st, mode) {
       actions.innerHTML = "";
       // С экрана разбора сюда приходят не за «бесплатный кончился» — без этого заголовка и «возвращайся через неделю».
       var fromTz = _pwMode === "teaser";
-      title.textContent = fromTz ? t("pwPickPack") : t("pwPayTitle");
-      sub.textContent = offerPct ? ("🔥 −" + offerPct + t("offerLine") + " " + fmtLeft(st.offerEndsAt - Date.now())) : (saleCountdownText() || (fromTz ? "" : t("pwPaySub")));
+      var guest = !!(st && st.guest);
+      title.textContent = fromTz ? t("pwPickPack") : guest ? t("gpPayTitle") : t("pwPayTitle");
+      sub.textContent = offerPct ? ("🔥 −" + offerPct + t("offerLine") + " " + fmtLeft(st.offerEndsAt - Date.now())) : (saleCountdownText() || (fromTz ? "" : guest ? t("gpPaySub") : t("pwPaySub")));
       packBtn("p1"); packBtn("p5"); packBtn("h1"); packBtn("d1"); packBtn("m1"); packBtn("gpdf");
       paidBtn();
     }
@@ -4590,7 +4629,7 @@ function pwRecheck(silent) {
     if ((st.unlimUntil && st.unlimUntil > Date.now()) || st.freeLeft > 0 || st.credits > 0) { hidePaywall(); runAfterGate(); }
     else if (!silent) {
       // После входа гейт подписки или оплаты тоже считаем: раньше их видели только те, кто пришёл уже залогиненным.
-      var gs = !st.subscribed ? "sub" : "pay";
+      var gs = !st.subscribed && !st.guest ? "sub" : "pay";
       if (_pendingAnalysis) fmStep("gate_" + gs);
       showPaywall(gs, st, gs === "pay" ? _pwMode : null);
     }
@@ -4649,6 +4688,39 @@ function dossierOn() {
 // Покупка с сайта помечается вариантом досье (site:d1 / site:d0): решать A/B по выручке, а не только
 // по входу. Вариант браузера, а не «видел в этой сессии»: покупают и позже, с другого захода.
 function dossierTag() { try { var v = localStorage.getItem("fm-dossier"); return v === "1" || v === "0" ? ":d" + v : ""; } catch (e) { return ""; } }
+/* ═══════════  ПОКУПКА БЕЗ TELEGRAM, A/B (06.12.2026)  ═══════════
+   На гейте входа 48% уходили: чтобы увидеть балл, надо уйти в Telegram и подписаться на канал.
+   Половине сайта гейт предлагает выбор: «узнать сейчас» за деньги без регистрации (гостевой
+   аккаунт, анализы хранятся в этом браузере) или бесплатно через Telegram, как раньше.
+   Гость потом привязывает Telegram — покупки переезжают (mergeGuest в воркере). Мини-апп не
+   участвует: там входа нет. Решать по покупкам на 100 гейтов (src :g1/:g0 в translog) и по
+   подпискам на канал. Шаги gp_show / gp_pay / auth_ok_g / gp_link. */
+var GUESTPAY_SHARE = 0.5;
+function guestPayOn() {
+  if (TG_MINI) return false;
+  try {
+    var v = localStorage.getItem("fm-guestpay");
+    if (v !== "1" && v !== "0") { v = Math.random() < GUESTPAY_SHARE ? "1" : "0"; localStorage.setItem("fm-guestpay", v); }
+    return v === "1";
+  } catch (e) { return false; }
+}
+function guestTag() { try { var v = localStorage.getItem("fm-guestpay"); return v === "1" || v === "0" ? ":g" + v : ""; } catch (e) { return ""; } }
+function guestPaySeen() { try { return sessionStorage.getItem("fm-gp-seen") === "1"; } catch (e) { return false; } }
+function guestToken() { var a = getAccount(); return a && a.user && a.user.guest ? a.token : null; }
+function guestStart(b) {
+  fmStep("gp_pay");
+  b.disabled = true;
+  fetch(WORKER_URL + "/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+    .then(function (r) { return r.json(); })
+    .then(function (st) {
+      b.disabled = false;
+      if (!st || !st.token) { b.textContent = (st && st.text) || t("netErr"); return; }
+      saveAccount(st);
+      renderAccount(st);
+      showPaywall("pay", st);
+    })
+    .catch(function () { b.disabled = false; b.textContent = t("netErr"); });
+}
 function dossierSeen() { try { return sessionStorage.getItem("fm-dos-seen") === "1"; } catch (e) { return false; } }
 
 var fmDossier = (function () {

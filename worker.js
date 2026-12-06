@@ -111,6 +111,15 @@ function enabledMethods(env) {
   return m;
 }
 function packLabel(pack, L) { return L === 'ru' ? pack.label : pack.labelEn; }
+// Гость (06.12.2026): покупка на сайте без Telegram. id вида g + 16 hex — не пересекается с
+// числовыми id Telegram. Звёзды гостю недоступны (они живут в Telegram), рубли — только Lava:
+// запасной ЮKassa-счёт тоже открывается в Telegram. Тарифы — только анализы и безлимит:
+// гайд и ведение выдаёт бот.
+function isGuestId(id) { return /^g[0-9a-f]{16}$/.test(String(id)); }
+function guestMethods(env) { return enabledMethods(env).filter((m) => m !== 'stars' && (m !== 'rub' || lavaConfigured(env))); }
+function guestPackOk(pack) { return !!pack && (pack.type === 'credits' || pack.type === 'unlim'); }
+// Платёж гостя мог прийти уже после привязки Telegram — тогда начисляем на Telegram-аккаунт.
+async function payeeId(env, id) { return isGuestId(id) ? ((await env.RATE_LIMIT.get(`gmerged:${id}`)) || id) : id; }
 const IP_LIMIT_DAY = 40;                 // страховочный лимит по IP (анти-абьюз)
 const GLOBAL_DAILY_CAP = 3000;           // потолок БЕСПЛАТНЫХ анализов в сутки (защита бюджета OpenRouter);
                                           // на оплативших (unlim/кредиты) не действует — см. analyze()
@@ -142,6 +151,7 @@ export default {
       if (path === '/roast')      return await roastRewrite(request, env);
       if (path === '/auth')       return await authTg(request, env);
       if (path === '/authpoll')   return await authPoll(request, env);
+      if (path === '/guest')      return await guestStart(request, env);
       if (path === '/me')         return await me(request, env);
       if (path === '/wallet/challenge') return await walletChallenge(request, env);
       if (path === '/wallet/link')      return await walletLink(request, env);
@@ -419,10 +429,10 @@ async function analyze(request, env) {
     // и без объяснения решит, что дуэль сломалась.
     return json({ error: 'pay', text: `Дуэль стоит ${cost} анализа, а на счету ${credits}. Пополни счёт, чтобы сравнить лица.`, cost, creditsLeft: credits, packs: PACKS, methods: enabledMethods(env), saleEndsAt: Date.now() < SALE_ENDS_AT ? SALE_ENDS_AT : 0, offerEndsAt: await resultOfferUntil(env, tgid), offerPct: RESULT_OFFER_PCT });
   }
-  else if (!subscribed) {
+  else if (!subscribed && !isGuestId(tgid)) {
     return json({ error: 'sub', text: 'Подпишись на канал ' + CHANNEL + ' — это даёт 1 бесплатный анализ в неделю.', channel: CHANNEL });
   } else {
-    return json({ error: 'pay', text: body.compare ? `Дуэль стоит ${cost} анализа. Купи кредиты, чтобы сравнить лица.` : 'Бесплатный анализ уже использован. Купи кредиты, чтобы продолжить.', packs: PACKS, methods: enabledMethods(env), saleEndsAt: Date.now() < SALE_ENDS_AT ? SALE_ENDS_AT : 0, offerEndsAt: await resultOfferUntil(env, tgid), offerPct: RESULT_OFFER_PCT });
+    return json({ error: 'pay', text: body.compare ? `Дуэль стоит ${cost} анализа. Купи кредиты, чтобы сравнить лица.` : isGuestId(tgid) ? 'Выбери пакет, чтобы узнать балл.' : 'Бесплатный анализ уже использован. Купи кредиты, чтобы продолжить.', packs: PACKS, methods: enabledMethods(env), saleEndsAt: Date.now() < SALE_ENDS_AT ? SALE_ENDS_AT : 0, offerEndsAt: await resultOfferUntil(env, tgid), offerPct: RESULT_OFFER_PCT });
   }
   // Тизер (урезанный отчёт) — только для новичков, которые никогда не покупали.
   // Те, кто хоть раз покупал, получают ПОЛНЫЙ бесплатный анализ раз в 3 дня — бонус лояльности.
@@ -889,7 +899,46 @@ async function authPoll(request, env) {
       .map((k) => env.RATE_LIMIT.delete(k))
   );
   const { token, user } = JSON.parse(raw);
+  if (body.guest) await mergeGuest(env, String(body.guest), user.id).catch((e) => console.log('guest merge fail', String(e)));
   return json(await statusFor(env, user, token));
+}
+
+// Гостевой аккаунт: сессия без Telegram, чтобы купить на сайте сразу. Живёт год (обычная — 30 дней):
+// кроме этого браузера, гостя ничто не помнит. Лимит по IP — от засорения KV сессиями.
+const GUEST_PER_IP_DAY = 10;
+async function guestStart(request, env) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const ipKey = `gst:${ip}:${new Date().toISOString().slice(0, 10)}`;
+  const n = parseInt(await env.RATE_LIMIT.get(ipKey) || '0', 10);
+  if (n >= GUEST_PER_IP_DAY) return json({ error: 'ip', text: 'Слишком много попыток с вашей сети. Попробуйте завтра.' });
+  await env.RATE_LIMIT.put(ipKey, String(n + 1), { expirationTtl: 90000 });
+  const id = 'g' + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const token = crypto.randomUUID() + '-' + crypto.randomUUID();
+  const user = { id, guest: true, first_name: '', username: '', photo_url: '' };
+  await env.RATE_LIMIT.put(`sess:${token}`, JSON.stringify(user), { expirationTtl: 60 * 60 * 24 * 365 });
+  return json(await statusFor(env, user, token));
+}
+
+// Гость привязал Telegram: анализы, безлимит и статус покупателя переезжают на Telegram-аккаунт,
+// гостевая сессия гаснет. gmerged — чтобы опоздавший вебхук оплаты начислил туда же (payeeId).
+async function mergeGuest(env, guestToken, tgid) {
+  const g = await getSession(env, guestToken);
+  if (!g || !isGuestId(g.id) || isGuestId(tgid)) return;
+  const gid = g.id, K = env.RATE_LIMIT;
+  await K.put(`gmerged:${gid}`, String(tgid), { expirationTtl: 60 * 60 * 24 * 30 });
+  const gc = parseInt(await K.get(`credits:${gid}`) || '0', 10);
+  if (gc > 0) {
+    const cur = parseInt(await K.get(`credits:${tgid}`) || '0', 10);
+    await K.put(`credits:${tgid}`, String(cur + gc));
+  }
+  const gu = parseInt(await K.get(`unlim:${gid}`) || '0', 10);
+  if (gu > Date.now()) {
+    const cur = parseInt(await K.get(`unlim:${tgid}`) || '0', 10);
+    await K.put(`unlim:${tgid}`, String(Math.max(cur, gu)));
+  }
+  if (await K.get(`everBought:${gid}`)) await K.put(`everBought:${tgid}`, '1');
+  await Promise.all([K.delete(`credits:${gid}`), K.delete(`unlim:${gid}`), K.delete(`sess:${guestToken}`)]);
+  console.log('guest merge', JSON.stringify({ gid, tgid, credits: gc, unlim: gu > Date.now() }));
 }
 
 async function me(request, env) {
@@ -913,7 +962,8 @@ async function statusFor(env, user, token, fresh) {
     guide: (await env.RATE_LIMIT.get(`guide:${user.id}`)) === '1',
     wallet: hold.address, faceBalance: hold.balance, holder: hold.holder, holderMin: FACE_HOLDER_MIN,
     holderFreeLeft: hold.holder ? Math.max(0, HOLDER_FREE_PER_DAY - dayUsed) : 0,
-    credits, channel: CHANNEL, packs: PACKS, methods: enabledMethods(env),
+    credits, channel: CHANNEL, packs: PACKS, methods: isGuestId(user.id) ? guestMethods(env) : enabledMethods(env),
+    guest: isGuestId(user.id),
     saleEndsAt: Date.now() < SALE_ENDS_AT ? SALE_ENDS_AT : 0,
     unlimUntil: unlimUntil > Date.now() ? unlimUntil : 0,
     offerEndsAt: await resultOfferUntil(env, user.id), offerPct: RESULT_OFFER_PCT,
@@ -1002,6 +1052,7 @@ async function getSession(env, token) {
 // Подписка на канал (кэш 5 минут; fresh=true — принудительная проверка,
 // например после «Я подписался» на пейволле).
 async function isSubscribed(env, tgid, fresh) {
+  if (isGuestId(tgid)) return false;
   const cacheKey = `sub:${tgid}`;
   if (!fresh) {
     const cached = await env.RATE_LIMIT.get(cacheKey);
@@ -1272,12 +1323,15 @@ async function buy(request, env) {
   if (!pack) return json({ error: 'pack', text: 'Неизвестный пакет.' });
   const L = body.lang === 'ru' ? 'ru' : 'en';
   const method = body.method || 'stars';
+  if (isGuestId(sess.id) && (!guestPackOk(pack) || !guestMethods(env).includes(method))) {
+    return json({ error: 'guest', text: 'Этот тариф доступен после входа через Telegram.' });
+  }
   // Откуда открыли счёт — recordOrder допишет это в покупку (src: mini | mini:ads_X — мини-апп из
   // объявления t.me/faceratepay_bot/rate?startapp=ads_X | site | site:d1 / site:d0 — сайт с вариантом
   // A/B досье, 23.11; нет — купили в боте).
   // ponytail: метка на человека, а не на счёт: если за 6 ч он откроет счёт на сайте и купит
   // в боте, покупка уйдёт сайту. Точнее — нести src в payload каждого из трёх счетов.
-  await env.RATE_LIMIT.put(`buysrc:${sess.id}`, /^(mini(:ads_\w{1,20})?|site:d[01])$/.test(body.src || '') ? body.src : 'site', { expirationTtl: 6 * 3600 });
+  await env.RATE_LIMIT.put(`buysrc:${sess.id}`, /^(mini(:ads_\w{1,20})?|site(:d[01])?(:g[01])?)$/.test(body.src || '') ? body.src : 'site', { expirationTtl: 6 * 3600 });
 
   const discPct = await buyerDiscountPct(env, sess.id, body.pack);
   // Скидку НЕ гасим здесь: счёт ещё не оплачен. Её гасят вебхуки после реальной оплаты
@@ -1493,8 +1547,8 @@ async function lavaWebhook(request, env) {
   try {
     const seenKey = `lavapaid:${upd.contractId}`;
     if (await env.RATE_LIMIT.get(seenKey)) return new Response('ok');
-    const m = /^tg(\d+)@/.exec(upd.buyer?.email || '');
-    const tgid = m ? m[1] : null;
+    const m = /^tg(\d+|g[0-9a-f]{16})@/.exec(upd.buyer?.email || '');
+    const tgid = m ? await payeeId(env, m[1]) : null;
     const packId = await lavaPackIdByProductId(env, upd.product?.id);
     const pack = PACKS[packId];
     // Не помечаем как "обработано", если не смогли распознать покупателя/тариф — иначе
@@ -1563,8 +1617,8 @@ async function createCryptoInvoice(env, tgid, packId, L, discPct = 0) {
     amount: String(applyDiscount(pack.rub, discPct)),
     description: L === 'ru' ? descRu : descEn,
     payload: JSON.stringify({ tgid, pack: packId }),
-    paid_btn_name: 'openBot',
-    paid_btn_url: 'https://t.me/' + (env.BOT_USERNAME || 'facerate_bot'),
+    paid_btn_name: isGuestId(tgid) ? 'callback' : 'openBot',
+    paid_btn_url: isGuestId(tgid) ? 'https://facerate.ru/' : 'https://t.me/' + (env.BOT_USERNAME || 'facerate_bot'),
     expires_in: 3600,
   });
   if (!r.ok) return { ok: false, error: r.error?.name || JSON.stringify(r.error || 'error') };
@@ -1594,7 +1648,7 @@ async function cryptoWebhook(request, env) {
   if (upd.update_type !== 'invoice_paid') return new Response('ok');
   try {
     const payload = JSON.parse(upd.payload.payload);
-    const tgid = payload.tgid;
+    const tgid = await payeeId(env, payload.tgid);
     const pack = PACKS[payload.pack];
     // Идемпотентность: один invoice начисляем один раз.
     const seenKey = `cryptopaid:${upd.payload.invoice_id}`;
@@ -6386,6 +6440,11 @@ const FUNNEL_STEPS = [
   // полосы: контроль = общий шаг минус шаг с «_b».
   ['tz_seen', 'Увидели кнопку разбора'], ['tz_seen_b', 'Увидели кнопку (полоса)'], ['pw_teaser_b', 'Тарифы после разбора (полоса)'],
   ['tz_pick_b', 'Выбрали тариф после разбора (полоса)'], ['tz_rerun_b', 'Полный разбор после оплаты (полоса)'],
+  // 06.12.2026: A/B покупки без Telegram. gp_show — гейт входа с выбором «сейчас за деньги / бесплатно
+  // через Telegram» (контроль = gate_auth минус gp_show), gp_pay — выбрали «сейчас», auth_ok_g — вошли
+  // через Telegram из варианта, gp_link — гость потом привязал Telegram. Покупки — src site:…:g1/:g0.
+  ['gp_show', 'Гейт с покупкой без TG'], ['gp_pay', 'Выбрали «без Telegram»'], ['auth_ok_g', 'Вошли через TG (вариант)'],
+  ['gp_link', 'Гость привязал Telegram'],
 ];
 
 // Коды ошибок анализа: E-* от воркера (explainAiError, E-REF, E-LEN), отказы до модели
