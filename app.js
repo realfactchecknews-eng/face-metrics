@@ -1497,27 +1497,31 @@ function mesh3dPoints(lm, matrix) {
   return { P0: P0, P: P, cx: cx, cy: cy, yaw: yaw, span: Math.max(x1 - x0, (y1 - y0) * 0.8), top: y0 - cy, bottom: y1 - cy };
 }
 
-// Левая половина выпрямленной сетки, отражённая на правую: насколько разошлись 20 пар точек,
-// в долях расстояния между глазами, среднеквадратично (гримаса задевает 5-6 пар из 20 и
-// в простом среднем растворяется). Калибровка 42 лица в анфас: медиана 91%, худшее 63%;
-// те же лица с поднятым уголком рта 44-59%. С поворота больше 12° скрытую половину лица
-// MediaPipe дорисовывает сам и врёт по горизонтали, тогда считаем только вертикаль.
-function mesh3dSymmetry(P, yaw) {
-  var mx = 0, sxy = 0, sy = 0;
-  MESH3D_MID.forEach(function (i) { mx += P[i].X; });
-  mx /= MESH3D_MID.length;
-  var ipd = Math.hypot(P[33].X - P[263].X, P[33].Y - P[263].Y) || 1;
-  MESH3D_SYM_PAIRS.forEach(function (pr) {
-    var L = P[pr[0]], R = P[pr[1]], dx = (2 * mx - L.X - R.X) / ipd, dy = (L.Y - R.Y) / ipd;
-    sxy += dx * dx + dy * dy; sy += dy * dy;
-  });
-  var n = MESH3D_SYM_PAIRS.length, rough = yaw > 12;
-  var v = rough ? 100 - Math.sqrt(sy / n) * 450 : 100 - Math.sqrt(sxy / n) * 550;
-  return { value: Math.max(0, Math.min(100, v)), rough: rough };
+// Симметрия лица — одна для сетки, досье и Pro (06.12.2026). Жалоба владельца: несимметричные лица
+// выходили «симметричными». Прежние замеры давали 88-98% почти всем, а на настоящих фото мерили в
+// основном поворот головы (связь с ним 0.7-0.9 на 52 размеченных лицах). Здесь — то, что видит глаз:
+// разница высот парных точек (глаза, брови, уголки рта, челюсть) и увод носа и подбородка от оси
+// лба, на выпрямленной сетке, в долях межзрачкового. Ответ — место среди 83 прямых лиц (FRLL +
+// размеченные фото): «ровнее, чем у pct% лиц». Проверка на 53 лицах FRLL с искусственным перекосом
+// (calibration/sym): обычное лицо — медиана 49%, отражённое — 98%, глаз ниже на 8% межзрачкового — 8%,
+// подбородок вбок на 6% ширины — 9%. С поворота больше 3.5° замер раздувается вдвое — не считаем.
+var SYM_UP = [10, 151, 9, 168, 6], SYM_LOW = [1, 2, 0, 17, 152, 175, 199], SYM_YAW_MAX = 3.5;
+var SYM_DEC = [0.46, 0.6, 0.67, 0.84, 0.9, 1.04, 1.12, 1.22, 1.31, 1.57, 3.53];   // децили опоры
+function faceSymmetry(lm, matrix) {
+  if (!lm || lm.length < 474) return null;
+  var g = mesh3dPoints(lm, matrix), P = g.P, mx = 0, a = [];
+  SYM_UP.forEach(function (i) { mx += P[i].X; }); mx /= SYM_UP.length;
+  var ipd = Math.hypot(P[468].X - P[473].X, P[468].Y - P[473].Y) || 1;
+  MESH3D_SYM_PAIRS.forEach(function (pr) { a.push((P[pr[0]].Y - P[pr[1]].Y) / ipd); });
+  SYM_LOW.forEach(function (i) { a.push((P[i].X - mx) / ipd); });
+  var v = 100 * Math.sqrt(a.reduce(function (s, x) { return s + x * x; }, 0) / a.length), D = SYM_DEC, pct = 0;
+  if (v <= D[0]) pct = 100;
+  else for (var i = 0; i < 10; i++) if (v <= D[i + 1]) { pct = 100 - (i + (v - D[i]) / (D[i + 1] - D[i])) * 10; break; }
+  return { pct: Math.round(pct), asym: v, yaw: g.yaw, rough: g.yaw > SYM_YAW_MAX };
 }
 
 // Замеры для сетки: подпись, число, точка для плашки и линии. Кривой ракурс помечаем «≈».
-function mesh3dMeasures(lm, metrics, P, yaw, full) {
+function mesh3dMeasures(lm, metrics, P, yaw, full, matrix) {
   var ru = lang() === "ru", out = [], row = {};
   var rows = computeProportions(lm, metrics.pose);
   PROP_DEFS.forEach(function (d, i) { row[d[0]] = rows[i]; });
@@ -1544,10 +1548,11 @@ function mesh3dMeasures(lm, metrics, P, yaw, full) {
     fmt: function (x) { return x.toFixed(2); } });
   prop("thirds", 152, [[9, 2], [2, 152]], [9, 2, 152]);
   prop("cheekJaw", 58, [[58, 288], CHEEKS]);
-  var sym = mesh3dSymmetry(P, yaw);
-  out.push({ s: (ru ? "Симметрия" : "Symmetry") + (sym.rough ? (ru ? " · фото не ровное" : " · photo not straight") : ""),
-    v: sym.value, at: 10, above: true, faint: true, lines: [[10, 152]].concat(MESH3D_SYM_PAIRS),
-    fmt: function (x) { return (sym.rough ? "≈" : "") + Math.round(x) + "%"; } });
+  // Не процент «похожести половин» (его 90% у всех), а место среди людей — см. faceSymmetry.
+  var sym = faceSymmetry(lm, matrix);
+  if (sym) out.push({ s: (ru ? "Симметрия" : "Symmetry") + (sym.rough ? (ru ? " · голова повёрнута" : " · head turned") : ""),
+    v: sym.rough ? 0 : sym.pct, at: 10, above: true, faint: true, lines: [[10, 152]].concat(MESH3D_SYM_PAIRS),
+    fmt: function (x) { return sym.rough ? "—" : (ru ? "ровнее " + Math.round(x) + "% лиц" : "beats " + Math.round(x) + "%"); } });
   if (full) {
     prop("lenWidth", 10, [[10, 152], CHEEKS]);
     prop("noseFace", 2, [[168, 2], [10, 152]]);
@@ -1818,7 +1823,7 @@ function renderMeshBlock(isTeaser, skip) {
   var lm = window._fmLandmarks, metrics = window._fmMetrics;
   if (skip || !lm || !metrics || !MESH3D_EDGES) { card.classList.add("hidden"); return; }
   var M = mesh3dPoints(lm, window._fmPoseMatrix);
-  var all = mesh3dMeasures(lm, metrics, M.P, M.yaw, true), base = mesh3dMeasures(lm, metrics, M.P, M.yaw, false);
+  var all = mesh3dMeasures(lm, metrics, M.P, M.yaw, true, window._fmPoseMatrix), base = mesh3dMeasures(lm, metrics, M.P, M.yaw, false, window._fmPoseMatrix);
   _meshReport = mesh3dMount(document.getElementById("reportMesh"), {
     lm: lm, matrix: window._fmPoseMatrix, measures: isTeaser ? base : all,
     chips: document.getElementById("meshChips"), locked: isTeaser ? all.length - base.length : 0,
@@ -4416,7 +4421,7 @@ function renderGateGeo() {
   if (mesh && !_meshGate) {
     var M = mesh3dPoints(window._fmLandmarks, window._fmPoseMatrix);
     _meshGate = mesh3dMount(meshHost, { lm: window._fmLandmarks, matrix: window._fmPoseMatrix, photo: window.cleanImageCanvas,
-      measures: mesh3dMeasures(window._fmLandmarks, window._fmMetrics, M.P, M.yaw, false) });
+      measures: mesh3dMeasures(window._fmLandmarks, window._fmMetrics, M.P, M.yaw, false, window._fmPoseMatrix) });
     meshHost._lm = window._fmLandmarks;
   }
   if (meshHost) meshHost.hidden = !mesh;
@@ -4750,8 +4755,7 @@ var fmDossier = (function () {
     var mid = along(p[2]) - along(p[9]), low = along(p[152]) - along(p[2]);
     var eyeW = (dist(p[33], p[133]) + dist(p[263], p[362])) / 2;
     var lipUp = Math.abs(along(p[13]) - along(p[0])) || 1, lipLow = Math.abs(along(p[17]) - along(p[14]));
-    var pairs = [[33, 263], [133, 362], [61, 291], [234, 454], [172, 397], [70, 300], [105, 334], [129, 358], [159, 386], [145, 374]];
-    var dev = pairs.reduce(function (s, q) { return s + (Math.abs(across(p[q[0]]) + across(p[q[1]])) + Math.abs(along(p[q[0]]) - along(p[q[1]]))) / cheek; }, 0) / pairs.length;
+    var sym = faceSymmetry(p, window._fmPoseMatrix);
     var f2 = function (v) { return v.toFixed(2); };
     var yawOff = Math.abs(across(p[1])) / cheek;
     var m = [
@@ -4762,8 +4766,8 @@ var fmDossier = (function () {
       { n: "Глаз к расстоянию между глазами", raw: eyeW / inter, f: f2, lo: 0.77, hi: 0.87, min: 0.65, max: 1.0 },
       { n: "Нос к расстоянию между глазами", raw: dist(p[129], p[358]) / inter, f: f2, lo: 1.19, hi: 1.3, min: 1.0, max: 1.5 },
       { n: "Губы: верхняя к нижней", raw: lipLow / lipUp, f: function (v) { return "1 : " + v.toFixed(2); }, lo: 1.47, hi: 1.81, min: 1.0, max: 2.5 },
-      // Симметрия по фото меряет прежде всего поворот головы, поэтому только анфас.
-      { n: "Симметрия", raw: clamp(100 - dev * 150, 60, 99.5), f: function (v) { return v.toFixed(1) + "%"; }, dp: 1, lo: 93.5, hi: 100, min: 80, max: 100, skip: yawOff >= POSE_MAX },
+      // Место среди людей, а не «похожесть половин» (её 90% у всех) — см. faceSymmetry.
+      { n: "Симметрия · ровнее, чем у", raw: sym ? sym.pct : 50, f: function (v) { return Math.round(v) + "% лиц"; }, dp: 0, lo: 25, hi: 75, min: 0, max: 100, skip: !sym || sym.rough },
     ];
     m.forEach(function (x) {
       var span = x.hi - x.lo, v = +x.raw.toFixed(x.dp === undefined ? 2 : x.dp);   // сравниваем с тем, что видно
@@ -5133,7 +5137,9 @@ var fmDossier = (function () {
 
   // Для стенда поворотов: только на localhost, на проде ничего не выставляется.
   if (location.hostname === "localhost") window._dsDebug = { user: user };
-  return { show: show, close: close, isOpen: function () { return open; } };
+  // Слепок для Pro-разбора (pro.js рисует его в своём окне своим кадром): сцена и шейдеры отсюда.
+  return { show: show, close: close, isOpen: function () { return open; },
+    lib: { buildScene: buildScene, program: program, mat: mat, PTS_VS: PTS_VS, PTS_FS: PTS_FS, LN_VS: LN_VS, LN_FS: LN_FS, LOW: LOW } };
 })();
 
 /* ═══════════════════  WHO MOGS: сравнение двух лиц  ═══════════════════ */

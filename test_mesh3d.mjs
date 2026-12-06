@@ -1,35 +1,40 @@
-// 3D-сетка: выпрямление головы по матрице и симметрия по отражению половин. Исполняем
+// 3D-сетка: выпрямление головы по матрице и симметрия (faceSymmetry). Исполняем
 // настоящие функции из app.js на синтетическом лице.
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert';
 const a = readFileSync('app.js', 'utf8');
 const grab = (re) => { const m = a.match(re); assert.ok(m, 'не нашёл в app.js: ' + re); return m[0]; };
-const { mesh3dPoints, mesh3dSymmetry, PAIRS } = new Function(
+const { mesh3dPoints, faceSymmetry, PAIRS } = new Function(
   grab(/^var MESH3D_SYM_PAIRS = [\s\S]*?;$/m) + '\n' + grab(/^var MESH3D_MID = .*;$/m) + '\n' +
-  grab(/^function mesh3dPoints[\s\S]*?^\}/m) + '\n' + grab(/^function mesh3dSymmetry[\s\S]*?^\}/m) +
-  '\nreturn { mesh3dPoints, mesh3dSymmetry, PAIRS: MESH3D_SYM_PAIRS };')();
+  grab(/^var SYM_UP = .*;$/m) + '\n' + grab(/^var SYM_DEC = .*;/m) + '\n' +
+  grab(/^function mesh3dPoints[\s\S]*?^\}/m) + '\n' + grab(/^function faceSymmetry[\s\S]*?^\}/m) +
+  '\nreturn { mesh3dPoints, faceSymmetry, PAIRS: MESH3D_SYM_PAIRS };')();
 
-// Симметричное лицо: пары зеркальны относительно X=0, всё прочее на средней линии.
+// Симметричное лицо: пары зеркальны относительно X=0, всё прочее на средней линии, зрачки ±30.
 function face() {
   const P = Array.from({ length: 478 }, (_, i) => ({ X: 0, Y: (i % 40) - 20, Z: -5 }));
   PAIRS.forEach(([l, r], k) => { const y = k * 3 - 30, x = 10 + (k % 5) * 6; P[l] = { X: -x, Y: y, Z: 0 }; P[r] = { X: x, Y: y, Z: 0 }; });
-  P[33] = { X: -30, Y: -10, Z: 0 }; P[263] = { X: 30, Y: -10, Z: 0 };
+  P[33] = { X: -30, Y: -10, Z: 0 }; P[263] = { X: 30, Y: -10, Z: 0 }; P[468] = { X: -24, Y: -10, Z: 0 }; P[473] = { X: 24, Y: -10, Z: 0 };
   return P;
 }
-const sym = mesh3dSymmetry(face(), 0);
-assert.ok(sym.value > 99 && !sym.rough, 'ровное лицо должно быть ~100%, вышло ' + sym.value);
+const asLm = (P) => P.map((q) => ({ x: 500 + q.X, y: 400 + q.Y, z: q.Z }));
+const sym = faceSymmetry(asLm(face()), null);
+assert.ok(sym.pct >= 99 && !sym.rough, 'ровное лицо должно быть ровнее почти всех, вышло ' + sym.pct);
 
-// Перекошенная улыбка: уголок рта и соседние точки губ вверх на 0.15 межглазного.
-const crooked = face();
-[291, 267, 314, 270, 321].forEach((i) => { crooked[i] = { ...crooked[i], Y: crooked[i].Y - 9 }; });
-const c = mesh3dSymmetry(crooked, 0).value;
-assert.ok(c < 90, 'гримаса должна заметно ронять симметрию, вышло ' + c);
+// Жалоба 06.12: заметный перекос обязан падать в нижнюю четверть, а не оставаться «90%».
+// Глаз ниже на 8% межзрачкового (~4 мм): на живых лицах FRLL такой перекос даёт медиану 8%.
+const eye = face();
+[33, 133, 159, 145].forEach((i) => { eye[i] = { ...eye[i], Y: eye[i].Y + 0.08 * 48 }; });
+assert.ok(faceSymmetry(asLm(eye), null).pct < 25, 'опущенный глаз должен ронять симметрию, вышло ' + faceSymmetry(asLm(eye), null).pct);
+// Подбородок и низ лица уведены вбок.
+const chin = face();
+[0, 17, 152, 175, 199].forEach((i) => { chin[i] = { ...chin[i], X: chin[i].X + 0.06 * 48 }; });
+assert.ok(faceSymmetry(asLm(chin), null).pct < 25, 'уведённый подбородок должен ронять симметрию');
 
-// Повёрнутая голова: горизонталь не верим, считаем только вертикаль и помечаем.
-const shifted = face();
-shifted[263] = { ...shifted[263], X: 45 };
-assert.ok(mesh3dSymmetry(shifted, 20).value > 99, 'сдвиг по горизонтали при повороте не должен штрафовать');
-assert.equal(mesh3dSymmetry(shifted, 20).rough, true);
+// Голова повёрнута больше 3.5°: замер раздувается вдвое (calibration/sym) — помечаем.
+const yawM = new Float32Array(16); const yw = 10 * Math.PI / 180;
+yawM[0] = Math.cos(yw); yawM[2] = -Math.sin(yw); yawM[5] = 1; yawM[8] = Math.sin(yw); yawM[10] = Math.cos(yw); yawM[15] = 1;
+assert.equal(faceSymmetry(asLm(face()), yawM).rough, true, 'поворот 10° должен помечаться');
 
 // Выпрямление: голову завалили на 20°, после mesh3dPoints линия глаз снова горизонтальна.
 const th = 20 * Math.PI / 180, R = [[Math.cos(th), -Math.sin(th), 0], [Math.sin(th), Math.cos(th), 0], [0, 0, 1]];
