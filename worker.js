@@ -14,7 +14,7 @@
 
 const CHANNEL = '@wwwfacerateru';        // канал, подписка на который даёт 1 free/день
 const FREE_PER_DAY = 1;                  // бесплатных анализов в день подписчику
-const ADMIN_USERNAMES = ['Matveyika'];   // кто может создавать промокоды в боте
+const ADMIN_USERNAMES = [];   // кто может создавать промокоды в боте
 const PACKS = {                          // тарифы: stars — XTR, rub — рубли (ЮKassa/CryptoBot)
   p1: { type: 'credits', credits: 1, stars: 30,  rub: 99,  label: '1 анализ', labelEn: '1 analysis' },
   p5: { type: 'credits', credits: 5, stars: 100, rub: 299, label: '5 анализов', labelEn: '5 analyses' },
