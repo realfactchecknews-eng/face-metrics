@@ -45,7 +45,7 @@ async function freeQuotaAvailable(env, tgid, buyer) {
   const freeUsed = parseInt(await env.RATE_LIMIT.get(`qw:${tgid}:${weekBucket()}`) || '0', 10);
   return freeUsed < FREE_PER_WEEK;
 }
-const ADMIN_USERNAMES = ['Matveyika'];   // кто может создавать промокоды в боте
+const adminNames = env => (env.ADMIN_USERNAMES || '').split(',').map(s => s.trim()).filter(Boolean);   // кто может создавать промокоды в боте; ники через запятую в секрете ADMIN_USERNAMES
 const PACKS = {                          // тарифы: stars — XTR, rub — рубли (ЮKassa/CryptoBot)
   // lavaRub — целевая цена по карте/СБП. Для офферов с isDynamicPrice:true в Lava.top мы сами
   // передаём эту сумму в /invoice (см. createLavaInvoice) — их дашборд НЕ нужно трогать вручную,
@@ -2243,7 +2243,7 @@ async function tgWebhook(request, env, ctx) {
   }
 
   // ── Админ: /facestats — сводка по системе FACE ──
-  if (text.startsWith('/facestats') && (msg.from.id === FACE_ADMIN_TGID || ADMIN_USERNAMES.includes(msg.from.username || ''))) {
+  if (text.startsWith('/facestats') && (msg.from.id === FACE_ADMIN_TGID || adminNames(env).includes(msg.from.username || ''))) {
     const st = await faceStats(env);
     const t = `💲 <b>FACE — сводка</b>\n\n`
       + `Привязано кошельков: <b>${st.wallets}</b>\n`
@@ -2259,7 +2259,7 @@ async function tgWebhook(request, env, ctx) {
 
   // ── Админ: /facepay — все заявки на выплату FACE одним списком ──
   if (text.startsWith('/facepay') && !text.startsWith('/facepaid')
-      && (msg.from.id === FACE_ADMIN_TGID || ADMIN_USERNAMES.includes(msg.from.username || ''))) {
+      && (msg.from.id === FACE_ADMIN_TGID || adminNames(env).includes(msg.from.username || ''))) {
     const rows = await pendingFacePayouts(env);
     let out;
     if (!rows.length) out = 'Заявок на выплату нет.';
@@ -2278,7 +2278,7 @@ async function tgWebhook(request, env, ctx) {
   }
 
   // ── Админ: /facepaid <tgid> — пометить начисление FACE отправленным ──
-  if (text.startsWith('/facepaid') && (msg.from.id === FACE_ADMIN_TGID || ADMIN_USERNAMES.includes(msg.from.username || ''))) {
+  if (text.startsWith('/facepaid') && (msg.from.id === FACE_ADMIN_TGID || adminNames(env).includes(msg.from.username || ''))) {
     const m = text.match(/^\/facepaid\s+(\d+)/);
     if (!m) {
       await tgApi(env, 'sendMessage', { chat_id: chat, text: 'Формат: /facepaid <telegram id>' });
@@ -2290,7 +2290,7 @@ async function tgWebhook(request, env, ctx) {
   }
 
   // ── Админ: /addpromo КОД использований credits=N | hours=H | discount=N ──
-  if (text.startsWith('/addpromo') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/addpromo') && adminNames(env).includes(msg.from.username || '')) {
     const m = text.match(/^\/addpromo\s+(\S+)\s+(\d+)\s+(credits|hours|discount)=(\d+)/i);
     // pack=guide — промокод отдаёт целый тариф. Заведено под коллаб: партнёр дарит
     // гайд с ведением за покупку у себя, и выдавать его на каждого покупателя руками
@@ -2323,7 +2323,7 @@ async function tgWebhook(request, env, ctx) {
   // Второй аргумент — кому выдать: так вручаются призы розыгрыша. Руками через KV
   // это делать нельзя: у гайда пять шагов (флаг, кредиты, gstart, guidelist, файл),
   // и половина из них молча забудется.
-  if (text.startsWith('/testgrant') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/testgrant') && adminNames(env).includes(msg.from.username || '')) {
     const parts = text.split(/\s+/);
     const id = (parts[1] || '').trim();
     const target = /^\d+$/.test(parts[2] || '') ? parts[2] : String(msg.from.id);
@@ -2357,12 +2357,12 @@ async function tgWebhook(request, env, ctx) {
   //   /post Текст кнопки | https://ссылка
   // Идёт copyMessage, а не sendMessage: так сохраняется ровно то форматирование, эмодзи и
   // разметка, которые ты набрал в клиенте, — их не нужно переэкранировать.
-  if (text.startsWith('/adcast') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/adcast') && adminNames(env).includes(msg.from.username || '')) {
     await adcastCommand(env, ctx, chat, text.slice(7).trim(), msg.reply_to_message);
     return new Response('ok');
   }
 
-  if (text.startsWith('/post') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/post') && adminNames(env).includes(msg.from.username || '')) {
     const src = msg.reply_to_message;
     const m = text.slice(5).match(/^\s*(\S.*?)\s*\|\s*(https:\/\/\S+)\s*$/);
     if (!src || !m) {
@@ -2385,7 +2385,7 @@ async function tgWebhook(request, env, ctx) {
   // ── Админ: /newgiveaway победителей приз_анализов дней — запускает розыгрыш
   // с явным участием (кнопка «Участвовать» + живая проверка подписки). Отдаёт готовый
   // текст для поста в канал (с диплинком на бота), постить туда — руками, как и промокоды.
-  if (text.startsWith('/newgiveaway') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/newgiveaway') && adminNames(env).includes(msg.from.username || '')) {
     // Две формы. Старая: «ПОБЕДИТЕЛЕЙ АНАЛИЗОВ ДНЕЙ» — один приз на всех.
     // Новая: «ЛЕСТНИЦА ДНЕЙ», где у каждого места свой приз, например
     // /newgiveaway guide,10,5,1x10 7 — гайд, потом 10, потом 5, потом десять по одному.
@@ -2470,7 +2470,7 @@ async function tgWebhook(request, env, ctx) {
   // ── Админ: /gwnote ТЕКСТ — дописать к экрану розыгрыша призы, которые выдаёт не бот
   // (флакон партнёра, скидка в его магазине). Отдельной командой, а не аргументом
   // /newgiveaway: там текст с пробелами и эмодзи не разобрать регуляркой.
-  if (text.startsWith('/gwnote') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/gwnote') && adminNames(env).includes(msg.from.username || '')) {
     const note = text.slice('/gwnote'.length).trim().slice(0, 300);
     const gw = await getGiveaway(env);
     if (!gw) {
@@ -2491,7 +2491,7 @@ async function tgWebhook(request, env, ctx) {
 
   // ── Админ: /drawgiveaway — досрочно разыграть вручную (обычно не нужно: розыгрыш
   // сам подводит итоги по истечении срока, см. checkGiveawayDraw()/scheduled()).
-  if (text.startsWith('/drawgiveaway') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/drawgiveaway') && adminNames(env).includes(msg.from.username || '')) {
     const r = await runGiveawayDraw(env);
     if (!r.ok) {
       await tgApi(env, 'sendMessage', { chat_id: chat, text: r.reason === 'empty' ? 'Участников не было, розыгрыш закрыт без победителей.' : 'Активного розыгрыша нет.' });
@@ -2507,7 +2507,7 @@ async function tgWebhook(request, env, ctx) {
 
   // ── Админ: /broadcast ТЕКСТ — разослать сообщение всем известным пользователям бота
   // (собираем tgid из всех KV-следов: user:, orders:, unlim:, credits:, qw:, lang:).
-  if (text.startsWith('/broadcast') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/broadcast') && adminNames(env).includes(msg.from.username || '')) {
     const body = text.slice('/broadcast'.length).trim();
     if (!body) {
       await tgApi(env, 'sendMessage', { chat_id: chat, text: 'Формат:\n/broadcast ТЕКСТ СООБЩЕНИЯ' });
@@ -2531,7 +2531,7 @@ async function tgWebhook(request, env, ctx) {
 
   // ── Админ: /unameseed — прогнать наполнение указателя ников прямо сейчас ──
   // Крон делает то же самое раз в час, но когда идёт раздача призов, ждать час глупо.
-  if (text.startsWith('/unameseed') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/unameseed') && adminNames(env).includes(msg.from.username || '')) {
     // Перебор десятков тысяч сессий не укладывается в срок ответа на вебхук: Telegram
     // не дожидается, считает доставку неудачной и шлёт тот же апдейт снова — отсюда
     // пачка одинаковых «Собираю ники...» без результата. Поэтому отвечаем сразу, а
@@ -2560,7 +2560,7 @@ async function tgWebhook(request, env, ctx) {
   // каналы и супергруппы — проверено 03.10 на 12 никах, не нашёлся ни один), поэтому
   // резолвим по своему указателю uname: (см. rememberUsername/resolveUsername).
   // Кого в указателе нет — перечисляем в отчёте, молча терять человека нельзя.
-  if (text.startsWith('/grantuser') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/grantuser') && adminNames(env).includes(msg.from.username || '')) {
     const [head, tail] = text.slice(10).split('|');
     const parts = (head || '').trim().split(/\s+/).filter(Boolean);
     const n = parseInt(parts[0], 10);
@@ -2609,7 +2609,7 @@ async function tgWebhook(request, env, ctx) {
   // Telegram гарантирует ответ getChatMember про ДРУГОГО пользователя только админу чата,
   // поэтому партнёр обязан выдать боту админку (права можно не давать никакие).
   // Узнать это надо ДО публикации поста, а не когда участники начнут жаловаться.
-  if (text.startsWith('/checkchannel') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/checkchannel') && adminNames(env).includes(msg.from.username || '')) {
     const target = text.split(/\s+/)[1];
     if (!target) {
       await tgApi(env, 'sendMessage', { chat_id: chat, text: 'Формат: /checkchannel @канал' });
@@ -2634,13 +2634,13 @@ async function tgWebhook(request, env, ctx) {
     return new Response('ok');
   }
 
-  if (text.startsWith('/funnel') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/funnel') && adminNames(env).includes(msg.from.username || '')) {
     const days = Math.min(Math.max(parseInt(text.split(/\s+/)[1], 10) || 7, 1), 90);
     await tgApi(env, 'sendMessage', { chat_id: chat, text: await funnelText(env, days) });
     return new Response('ok');
   }
 
-  if (text.startsWith('/lavaproducts') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/lavaproducts') && adminNames(env).includes(msg.from.username || '')) {
     if (!env.LAVA_API_KEY) {
       await tgApi(env, 'sendMessage', { chat_id: chat, text: 'LAVA_API_KEY не настроен.' });
       return new Response('ok');
@@ -2666,7 +2666,7 @@ async function tgWebhook(request, env, ctx) {
   // кешбэка. Список и суммы посчитаны один раз вручную (orders: минус текущий баланс
   // credits:), захардкожены ниже — это не рекуррентная механика, просто разовый жест.
   // Идемпотентно по cashbackBackfillDone:tgid — безопасно запускать повторно.
-  if (text.startsWith('/cashbackbackfill') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/cashbackbackfill') && adminNames(env).includes(msg.from.username || '')) {
     const BACKFILL = { '1163642139': 2, '1839159272': 2, '753733837': 2, '8552442679': 2 };
     await tgApi(env, 'sendMessage', { chat_id: chat, text: '⏳ Выдаю кешбэк и рассылаю уведомления...' });
     let granted = 0, skipped = 0;
@@ -2690,7 +2690,7 @@ async function tgWebhook(request, env, ctx) {
   // + уведомление им в личку. Не плюсуется поверх уже висящей скидки (промокод/рефералка).
   // Идемпотентно по courtesyNotified — безопасно запускать повторно, каждый покупатель
   // получает уведомление только один раз, даже если команду до этого уже вызывали.
-  if (text.startsWith('/grantpastbuyers') && ADMIN_USERNAMES.includes(msg.from.username || '')) {
+  if (text.startsWith('/grantpastbuyers') && adminNames(env).includes(msg.from.username || '')) {
     await tgApi(env, 'sendMessage', { chat_id: chat, text: '⏳ Раздаю скидку прошлым покупателям и рассылаю уведомления...' });
     let granted = 0, notified = 0, skipped = 0, cursor;
     do {
@@ -5453,7 +5453,7 @@ async function giveawayApi(request, env) {
   const user = await verifyWebApp(env, String(body.initData || ''));
   if (!user) return json({ error: 'auth' });
   const tgid = user.id;
-  const isAdmin = user.id === FACE_ADMIN_TGID || ADMIN_USERNAMES.includes(user.username || '');
+  const isAdmin = user.id === FACE_ADMIN_TGID || adminNames(env).includes(user.username || '');
   const action = String(body.action || 'state');
 
   if (action === 'join') {
