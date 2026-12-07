@@ -5,7 +5,7 @@ const w = readFileSync('worker.js', 'utf8');
 const block = w.slice(w.indexOf("if (text.startsWith('/grantuser')"), w.indexOf("// ── Админ: /lavaproducts"));
 
 // Выдача кредитов обязана быть только для админа.
-assert.ok(/ADMIN_USERNAMES\.includes\(msg\.from\.username \|\| ''\)/.test(
+assert.ok(/adminNames\(env\)\.includes\(msg\.from\.username \|\| ''\)/.test(
   w.slice(w.indexOf("text.startsWith('/grantuser')") - 200, w.indexOf("text.startsWith('/grantuser')") + 200)),
   'команда начисления доступна не только админу');
 

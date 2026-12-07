@@ -79,6 +79,6 @@ assert.ok(!/\u041e\u0411\u0429\u0418\u0419_\u0411\u0410\u041b\u041b: 0\.0\/8/.te
 assert.ok(/" \+ METHOD_INSTRUCTIONS \+ "/.test(src), 'разбор просит десять оценок по методике');
 assert.ok(/NEVER name a tier \(MTN, HTN/.test(src), 'называть тир словом запрещено: его пишем мы по своему баллу');
 const worker = readFileSync(new URL('./worker.js', import.meta.url), 'utf8');
-assert.ok(/FREE_TEASER_SUFFIX[^\n]*HARMONY through EARS/.test(worker), 'тизер требует все десять оценок — без них балла не будет');
+assert.ok(/text = teaserCut\(text\)/.test(worker), 'бесплатный разбор — обрезка полного, все десять оценок в нём остаются (test_teasercut)');
 
 console.log('редкость и PSL 0-8: все проверки прошли');

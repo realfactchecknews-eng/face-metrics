@@ -35,10 +35,11 @@ assert.match(w, /expirationTtl: 60 \* 24 \* 3600/, 'кэш живёт 60 дне�
 // Новый отчёт обязан записаться — иначе за каждый повтор снимка платим второй раз.
 // Чтение и запись должны идти по ОДНОЙ переменной: если их развести, кэш молча
 // перестанет попадать, а заметно это будет только по счёту от OpenRouter.
-assert.match(analyze, /await env\.RATE_LIMIT\.put\(cacheKey, data\.choices\[0\]\.message\.content/,
+assert.match(analyze, /await env\.RATE_LIMIT\.put\(cacheKey, text, ttl\)/,
   'готовый отчёт кладётся в кэш');
 assert.match(analyze, /const hit = await env\.RATE_LIMIT\.get\(cacheKey\)/, 'и читается оттуда же');
-assert.equal((analyze.match(/await photoCacheKey\(/g) || []).length, 1, 'ключ считается один раз на запрос');
+// Второй вызов — ключ полного разбора у бесплатного: полный кладётся туда, чтобы оплата открыла его же (test_teasercut).
+assert.equal((analyze.match(/await photoCacheKey\(/g) || []).length, 2, 'ключ запроса и ключ полного разбора у бесплатного');
 
 // С 30.09 повтор того же снимка СПИСЫВАЕТСЯ как обычный анализ: токены экономим, но
 // бесплатной перезагрузки одного и того же больше нет.

@@ -72,6 +72,12 @@ const PACKS = {                          // тарифы: stars — XTR, rub —
   // верни type:'sub' и period:2592000 — но сначала активируй подписки бота в @BotFather,
   // иначе Telegram вернёт SUBSCRIPTION_EXPORT_MISSING.
   m1: { type: 'unlim',  hours: 720,  stars: 999,  rub: 999,  lavaRub: 999,  label: 'Безлимит на месяц', labelEn: 'Month unlimited', oldStars: 999, oldRub: 999, oldLavaRub: 999 },
+  // Pro-разбор (06.12.2026): второй запрос поверх полного разбора, текст по частям лица + план,
+  // 3D-слепок и PDF на сайте. Включает полный разбор, поэтому +1 анализ. Продаётся только на сайте
+  // в контексте фото (экран «Полный разбор этого фото» и конец оплаченного разбора), в packsKb его нет.
+  // 349, а не 299/399: те цены уже у безлимита на день и PDF-гайда. Доплата после оплаченного
+  // разбора — та же цена минус p1 (proUpgradePct), отдельного товара в Lava не нужно.
+  pro: { type: 'pro', pro: 1, credits: 1, stars: 349, rub: 349, lavaRub: 349, label: 'Pro-разбор', labelEn: 'Pro report', oldStars: 349, oldRub: 349, oldLavaRub: 349 },
   // Гайд + ведение 90 дней. Цена запуска 399 действовала до 11.09.2026, теперь
   // полная — 999. launch снят: он рисовал зачёркнутую старую цену, а зачёркивать
   // больше нечего (old* равны текущей, packsKb рисует только при old > cur).
@@ -117,7 +123,7 @@ function packLabel(pack, L) { return L === 'ru' ? pack.label : pack.labelEn; }
 // гайд и ведение выдаёт бот.
 function isGuestId(id) { return /^g[0-9a-f]{16}$/.test(String(id)); }
 function guestMethods(env) { return enabledMethods(env).filter((m) => m !== 'stars' && (m !== 'rub' || lavaConfigured(env))); }
-function guestPackOk(pack) { return !!pack && (pack.type === 'credits' || pack.type === 'unlim'); }
+function guestPackOk(pack) { return !!pack && (pack.type === 'credits' || pack.type === 'unlim' || pack.type === 'pro'); }
 // Платёж гостя мог прийти уже после привязки Telegram — тогда начисляем на Telegram-аккаунт.
 async function payeeId(env, id) { return isGuestId(id) ? ((await env.RATE_LIMIT.get(`gmerged:${id}`)) || id) : id; }
 const IP_LIMIT_DAY = 40;                 // страховочный лимит по IP (анти-абьюз)
@@ -270,6 +276,18 @@ function explainAiError(status, lastErr, L) {
     : 'Something went wrong and nothing was charged. Try again, and if it repeats write to @FaceRateSupport_bot with the code below.' };
 }
 
+// Бесплатный разбор из полного: десять оценок (фраза остаётся только у HARMONY и ANGULARITY) и вердикт,
+// без рекомендаций. Режем здесь, а не в браузере: полный текст до оплаты наружу не уходит.
+function teaserCut(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    if (/^[*_\s]*РЕКОМЕНДАЦИИ[*_\s]*:/i.test(line)) break;
+    const m = /^([*_\-\s]*([A-Z]+)[*_\s]*:\s*\**\s*[0-9]+(?:[.,][0-9])?)/i.exec(line);
+    out.push(m && METHOD_KEYS.includes(m[2].toUpperCase()) && !/^(HARMONY|ANGULARITY)$/i.test(m[2]) ? m[1] : line);
+  }
+  return out.join('\n').trim();
+}
+
 async function photoCacheKey(tgid, imgs, lang, isTeaser) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(imgs.join('|')));
   const hex = [...new Uint8Array(buf)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -334,6 +352,8 @@ async function chargeQuota(env, q) {
   }
   const g = parseInt(await env.RATE_LIMIT.get(`g:${today}`) || '0', 10);
   await env.RATE_LIMIT.put(`g:${today}`, String(g + 1), { expirationTtl: 93600 });
+  // Оплаченный полный разбор даёт сутки на доплату до Pro (buyerDiscountPct, proUpgradePct).
+  if (q.proUp) await env.RATE_LIMIT.put(`proup:${tgid}`, '1', { expirationTtl: 86400 });
   return { creditsLeft, freeLeft, cashback };
 }
 
@@ -371,6 +391,9 @@ async function analyze(request, env) {
   // ── ВЕДЕНИЕ: режим замера. Идёт мимо квоты и кредитов, лимит отдельный. ──
   const hasGuide = (await env.RATE_LIMIT.get(`guide:${tgid}`)) === '1';
   const isMeasure = body.measure === true;
+  // Pro — второй запрос поверх полного разбора (промпт строит pro.js на сайте). Своя квота pro:{tgid},
+  // безлимит и бесплатные его не покрывают; повтор того же фото отдаётся из кэша без списания.
+  const isPro = body.pro === true && !isMeasure && !body.compare;
   let earlyPaid = false;          // досрочный замер, оплаченный кредитом
   if (isMeasure) {
     // Замеры открыты владельцам гайда (раз в 10 дней) и всем, кто хоть раз платил
@@ -420,6 +443,7 @@ async function analyze(request, env) {
 
   let mode = null;
   if (isMeasure) mode = 'measure';
+  else if (isPro) mode = 'pro';      // хватает ли pro-кредита — ниже, после кэша
   else if (unlimUntil > Date.now()) mode = 'unlim';
   else if (hold.holder && dayUsed < HOLDER_FREE_PER_DAY) mode = 'holder';
   else if (freeUsable) mode = 'free';
@@ -440,7 +464,8 @@ async function analyze(request, env) {
 
   // Всё, что нужно для списания. Собрано один раз: и путь через модель, и возврат из кэша
   // списывают через chargeQuota() с этим объектом, чтобы расчёт не мог разойтись.
-  const q = { mode, tgid, today, credits, subscribed, freeKey, freeUsed, dayKey, dayUsed, unlimUntil, cost };
+  const q = { mode, tgid, today, credits, subscribed, freeKey, freeUsed, dayKey, dayUsed, unlimUntil,
+    proUp: !body.compare && (mode === 'paid' || mode === 'unlim'), cost };
 
   const imgs = Array.isArray(body.images) && body.images.length
     ? body.images
@@ -466,10 +491,12 @@ async function analyze(request, env) {
   // получить обратно свой урезанный). Замеры гайда и дуэль не кэшируем - там каждый
   // прогон по смыслу новый.
   const cacheKey = !isMeasure && !body.compare && imgs.length
-    ? await photoCacheKey(tgid, imgs, body.lang, isTeaser)
+    ? await photoCacheKey(tgid, imgs, body.lang, isTeaser) + (isPro ? ':pro' : '')
     : null;
   if (cacheKey) {
     const hit = await env.RATE_LIMIT.get(cacheKey);
+    // Pro этого фото уже оплачен и собран — открыть заново бесплатно (сайт фото не хранит, PDF качают сразу).
+    if (hit && isPro) return json({ text: hit, mode: 'pro', cached: true, proLeft: parseInt(await env.RATE_LIMIT.get(`pro:${tgid}`) || '0', 10) });
     if (hit) {
       const seen = parseInt(await env.RATE_LIMIT.get(`gc:${today}`) || '0', 10);
       await env.RATE_LIMIT.put(`gc:${today}`, String(seen + 1), { expirationTtl: 93600 });
@@ -484,14 +511,17 @@ async function analyze(request, env) {
     }
   }
 
-  // Модель.
-  // Тизер (isTeaser, только новички без покупок): урезаем ответ ИИ до общего балла + 3 категорий,
-  // без остальных 5 и без рекомендаций — экономит токены (меньше вывода) и мотивирует купить
-  // полный разбор. Промпт после этого суффикса не меняем, просто просим модель не выводить лишнее.
-  const FREE_TEASER_SUFFIX = "\n\nFREE TEASER MODE -- IMPORTANT OVERRIDE: this is a free-tier teaser report, not the full paid report. Output ONLY these sections, in this exact order, nothing else: the ten rating lines (HARMONY through EARS, all ten are REQUIRED, never omit any of them, the score is computed from them) and then ОБЩИЙ_ВЕРДИКТ. Write the one-sentence explanation ONLY on the HARMONY and ANGULARITY lines; every other rating line is a bare number with no sentence. Do NOT output РЕКОМЕНДАЦИИ at all -- skip it completely, do not even write its label. Stop right after ОБЩИЙ_ВЕРДИКТ.";
+  if (isPro && parseInt(await env.RATE_LIMIT.get(`pro:${tgid}`) || '0', 10) < 1) {
+    return json({ error: 'pay', pro: true, text: body.lang === 'en' ? 'The Pro report is not paid for yet.' : 'Pro-разбор ещё не оплачен.', packs: PACKS, methods: isGuestId(tgid) ? guestMethods(env) : enabledMethods(env) });
+  }
+
+  // Модель. Бесплатный разбор новичка (isTeaser) — это тот же полный разбор, обрезанный на сервере
+  // (teaserCut). Раньше тизер был отдельным запросом, и после оплаты полный разбор того же фото
+  // давал другой балл: замер 07.12 по 100 парам из кэша — разница у 72, больше 0.25 у 25.
+  // Теперь полный кладём в кэш сразу, и оплата открывает ровно его. Дороже на ~$0.001 за тизер.
   const promptText = isMeasure
     ? buildMeasurePrompt(body, await progTexts(env, tgid))
-    : (isTeaser ? body.prompt + FREE_TEASER_SUFFIX : body.prompt);
+    : body.prompt;
 
   const messages = imgs.length
     ? [{ role: 'user', content: [
@@ -544,7 +574,7 @@ async function analyze(request, env) {
       // На старых 900 у тизера reasoning съедал весь бюджет, content приходил пустым, и юзер
       // видел «Сервис перегружен (unknown)». Тизер всё равно короткий — реально потратится меньше,
       // лимит нужен только чтобы reasoning не отъедал весь ответ.
-      max_tokens: isTeaser ? 1800 : 2600,
+      max_tokens: 2600,
       // temperature 0 вместо 0.35: одно и то же фото давало разброс в целый тир.
       temperature: 0,
       top_p: 1,
@@ -704,6 +734,15 @@ async function analyze(request, env) {
     return json({ error: 'model', code: why.code, text: why.text });
   }
 
+  if (isPro) {
+    // Списание после успеха, как у разбора. Остаток перечитываем: оплата могла прийти во время запроса.
+    const proLeft = Math.max(0, parseInt(await env.RATE_LIMIT.get(`pro:${tgid}`) || '0', 10) - 1);
+    await env.RATE_LIMIT.put(`pro:${tgid}`, String(proLeft));
+    if (cacheKey) await env.RATE_LIMIT.put(cacheKey, data.choices[0].message.content, { expirationTtl: 60 * 24 * 3600 });
+    console.log('AI ok', JSON.stringify({ pro: true, model, provider: data.provider ?? null, usedBackup, usage: data.usage ?? null }));
+    return json({ text: data.choices[0].message.content, mode: 'pro', proLeft });
+  }
+
   // Списание ПОСЛЕ успеха: безлимит не тратится; free → счётчик недели (одинаковый для всех); paid → минус кредит.
   const { creditsLeft: cl0, freeLeft, cashback } = await chargeQuota(env, q);
   let creditsLeft = cl0;
@@ -720,16 +759,20 @@ async function analyze(request, env) {
   // на каком бэкенде считали. См. замер 28.09.2026.
   console.log('AI ok', JSON.stringify({ model, provider: data.provider ?? null, usedBackup, stable, isTeaser, usage: data.usage ?? null }));
 
+  let text = data.choices[0].message.content;
   if (cacheKey) {
     // 60 дней: за это время лицо меняется, и новый разбор уже честнее старого.
-    await env.RATE_LIMIT.put(cacheKey, data.choices[0].message.content, { expirationTtl: 60 * 24 * 3600 });
-  }
+    const ttl = { expirationTtl: 60 * 24 * 3600 };
+    // Полный — под ключом полного разбора: после оплаты это же фото откроет его из кэша, с тем же баллом.
+    if (isTeaser) { await env.RATE_LIMIT.put(await photoCacheKey(tgid, imgs, body.lang, false), text, ttl); text = teaserCut(text); }
+    await env.RATE_LIMIT.put(cacheKey, text, ttl);
+  } else if (isTeaser) text = teaserCut(text);
   // Бесплатный разбор без покупок — ставим в очередь дожима (письмо через сутки).
   if (!buyer && (mode === 'free' || mode === 'holder')) await wbEnqueue(env, tgid).catch(() => {});
 
   const rates = ratesP ? await ratesP : null;
   const offerEndsAt = isTeaser ? await startResultOffer(env, tgid) : 0;
-  return json({ text: data.choices[0].message.content, mode, teaser: isTeaser, creditsLeft, freeLeft, subscribed, cashback, rates, offerEndsAt, offerPct: RESULT_OFFER_PCT });
+  return json({ text, mode, teaser: isTeaser, creditsLeft, freeLeft, subscribed, cashback, rates, offerEndsAt, offerPct: RESULT_OFFER_PCT });
 }
 
 // Оценка каждого лица дуэли отдельно: один запрос — одна фотография. Ошибка одного
@@ -967,6 +1010,10 @@ async function statusFor(env, user, token, fresh) {
     saleEndsAt: Date.now() < SALE_ENDS_AT ? SALE_ENDS_AT : 0,
     unlimUntil: unlimUntil > Date.now() ? unlimUntil : 0,
     offerEndsAt: await resultOfferUntil(env, user.id), offerPct: RESULT_OFFER_PCT,
+    // Pro: сколько открыть, и цена с доплатой/оффером — сайт показывает её как есть, не считая сам.
+    proLeft: parseInt(await env.RATE_LIMIT.get(`pro:${user.id}`) || '0', 10),
+    proPct: await buyerDiscountPct(env, user.id, 'pro'),
+    proUp: !!(await env.RATE_LIMIT.get(`proup:${user.id}`)),
   };
 }
 
@@ -1421,6 +1468,8 @@ async function createInvoice(env, tgid, packId, L, method = 'stars', discPct = 0
       ? `Безлимитные анализы ${unlimRu} на facerate.ru`
       : pack.type === 'guidepdf'
         ? 'Гайд по луксмаксингу, 25 страниц (PDF). Без ведения.'
+      : pack.type === 'pro'
+        ? 'Pro-разбор лица по фото на facerate.ru: 3D-слепок, замеры, разбор по частям, план и PDF'
         : 'Безлимитные анализы на месяц (автопродление, отмена в любой момент)';
   const descEn = pack.type === 'credits'
     ? `${pack.credits} AI face analyses on facerate.ru`
@@ -1428,6 +1477,8 @@ async function createInvoice(env, tgid, packId, L, method = 'stars', discPct = 0
       ? `Unlimited analyses ${unlimEn} on facerate.ru`
       : pack.type === 'guidepdf'
         ? 'Looksmaxxing guide, 25 pages (PDF). No coaching.'
+      : pack.type === 'pro'
+        ? 'Pro face report on facerate.ru: 3D cast, measurements, feature-by-feature analysis, plan and PDF'
         : 'Unlimited analyses for a month (auto-renews, cancel anytime)';
   const req = {
     title: `FaceRate: ${packLabel(pack, L)}`,
@@ -1607,9 +1658,9 @@ async function lavaWebhook(request, env) {
 // createInvoice в фиате RUB — оплата любой поддержанной криптой, курс считает CryptoBot.
 async function createCryptoInvoice(env, tgid, packId, L, discPct = 0) {
   const pack = PACKS[packId];
-  const descRu = pack.type === 'credits' ? `${pack.credits} AI-анализ(а) на facerate.ru`
+  const descRu = pack.type === 'pro' ? 'Pro-разбор лица на facerate.ru' : pack.type === 'credits' ? `${pack.credits} AI-анализ(а) на facerate.ru`
     : pack.hours >= 720 ? 'Безлимит на месяц на facerate.ru' : pack.hours >= 24 ? 'Безлимит на день на facerate.ru' : `Безлимит на ${pack.hours} час на facerate.ru`;
-  const descEn = pack.type === 'credits' ? `${pack.credits} AI analyses on facerate.ru`
+  const descEn = pack.type === 'pro' ? 'Pro face report on facerate.ru' : pack.type === 'credits' ? `${pack.credits} AI analyses on facerate.ru`
     : pack.hours >= 720 ? 'Month unlimited on facerate.ru' : pack.hours >= 24 ? 'Day unlimited on facerate.ru' : `${pack.hours}-hour unlimited on facerate.ru`;
   const r = await cryptoApi(env, 'createInvoice', {
     currency_type: 'fiat',
@@ -3124,6 +3175,17 @@ async function grantPack(env, tgid, pack, L, sp) {
       ? `гайд отправлен файлом выше, плюс ${pack.credits} полный разбор на счёт`
       : `the guide has been sent as a file above, plus ${pack.credits} full analysis`;
   }
+  if (pack?.type === 'pro') {
+    // pro:{tgid} — сколько Pro-разборов можно открыть; тратит analyze() с body.pro. Плюс анализ на
+    // полный разбор: Pro строится поверх него, а купить Pro могут прямо с бесплатного тизера.
+    const cur = parseInt(await env.RATE_LIMIT.get(`pro:${tgid}`) || '0', 10);
+    await env.RATE_LIMIT.put(`pro:${tgid}`, String(cur + (pack.pro || 1)));
+    const cr = parseInt(await env.RATE_LIMIT.get(`credits:${tgid}`) || '0', 10);
+    await env.RATE_LIMIT.put(`credits:${tgid}`, String(cr + (pack.credits || 0)));
+    return L === 'ru'
+      ? 'Pro-разбор открыт — вернись на facerate.ru, он соберётся по тому же фото. Плюс 1 анализ на счёт'
+      : 'your Pro report is unlocked — go back to facerate.ru and it will be built from the same photo. Plus 1 analysis';
+  }
   if (pack?.type === 'sub') {
     const until = (sp?.subscription_expiration_date ? sp.subscription_expiration_date * 1000 : Date.now() + 30 * 24 * 3600 * 1000);
     await env.RATE_LIMIT.put(`unlim:${tgid}`, String(until));
@@ -3506,6 +3568,9 @@ const PERSONAL_REF_OWNER_DISCOUNT_PCT = 15;
 // по всем способам оплаты берут процент из одного места.
 // Процент считается из цен, а не записан числом: поменяется 399 или 999 — цена ведения
 // для владельца гайда пересчитается сама и останется равной разнице.
+// Доплата до Pro после оплаченного полного разбора: Pro минус цена одного анализа (349 − 79 → 269).
+// Скидкой, как у ведения, — тот же товар в Lava, цена приходит из applyDiscount.
+function proUpgradePct() { return Math.round(100 * PACKS.p1.rub / PACKS.pro.rub); }
 function guideUpgradePct() {
   return Math.round(100 * (1 - (PACKS.guide.rub - PACKS.gpdf.rub) / PACKS.guide.rub));
 }
@@ -3517,6 +3582,7 @@ async function buyerDiscountPct(env, tgid, packId) {
   if (packId === 'guide' && await env.RATE_LIMIT.get(`gpdf:${tgid}`)) upgrade = guideUpgradePct();
   // Оффер с экрана результата — на всё, кроме ведения (у него своя цена и своя скидка).
   if (packId !== 'guide' && await resultOfferUntil(env, tgid)) upgrade = Math.max(upgrade, RESULT_OFFER_PCT);
+  if (packId === 'pro' && await env.RATE_LIMIT.get(`proup:${tgid}`)) upgrade = Math.max(upgrade, proUpgradePct());
   const pd = await env.RATE_LIMIT.get(`pendingDiscount:${tgid}`);
   if (pd) return Math.max(parseInt(pd, 10) || 0, upgrade);
   let best = upgrade;
@@ -6443,6 +6509,10 @@ const FUNNEL_STEPS = [
   // 06.12.2026: A/B покупки без Telegram. gp_show — гейт входа с выбором «сейчас за деньги / бесплатно
   // через Telegram» (контроль = gate_auth минус gp_show), gp_pay — выбрали «сейчас», auth_ok_g — вошли
   // через Telegram из варианта, gp_link — гость потом привязал Telegram. Покупки — src site:…:g1/:g0.
+  // 06.12.2026: Pro-разбор. pro_seen/pro_pick — карточка на экране «Полный разбор этого фото»;
+  // pro_up_seen/pro_up_pick — доплата в конце оплаченного разбора; pro_open — Pro собран и открыт.
+  ['pro_seen', 'Увидели Pro'], ['pro_pick', 'Выбрали Pro'], ['pro_up_seen', 'Увидели доплату до Pro'],
+  ['pro_up_pick', 'Выбрали доплату до Pro'], ['pro_open', 'Открыли Pro-разбор'],
   ['gp_show', 'Гейт с покупкой без TG'], ['gp_pay', 'Выбрали «без Telegram»'], ['auth_ok_g', 'Вошли через TG (вариант)'],
   ['gp_link', 'Гость привязал Telegram'],
 ];

@@ -9,7 +9,7 @@ const i = w.indexOf("text.startsWith('/checkchannel')");
 assert.ok(i > 0, 'команда /checkchannel пропала');
 const cmd = w.slice(i, w.indexOf("startsWith('/lavaproducts')", i));
 
-assert.match(cmd, /ADMIN_USERNAMES\.includes/, 'команда должна быть админской');
+assert.match(cmd, /adminNames\(env\)\.includes/, 'команда должна быть админской');
 // Главный вопрос — видно ли подписку ЧУЖОГО человека, а не только статус бота:
 // бот может числиться участником канала и всё равно не иметь права смотреть других.
 assert.match(cmd, /getChatMember', \{ chat_id: target, user_id: msg\.from\.id \}/,

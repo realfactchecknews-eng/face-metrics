@@ -169,7 +169,7 @@ var I18N = {
     invoiceCreating: "Creating invoice…", invoiceOpening: "Opening Telegram…", invoiceErr: "Error, try again", netErr: "Network unavailable",
     pwPickMethod: "Choose payment method", pwPickPack: "Choose a package",
     tzTitle: "Full report for this photo", tzWhat: "What unlocks:", tzCats: "6 more categories: masculinity, symmetry, eyes, mouth, nose, ears — each with a score and an explanation",
-    tzRecs: "8–9 personal recommendations for your face", tzOpen: "Unlock report", tzFive: "5 reports", tzPer: "per report", tzOther: "Other plans →",
+    tzRecs: "8–9 personal recommendations for your face", tzOpen: "Unlock report", tzFive: "5 reports", tzPer: "per report", tzOther: "Other plans →", proTitle: "Pro report", proFail: "Couldn't build the Pro report. Nothing was charged — try again in a minute.",
     tzAfter: "After payment the full report for this photo opens by itself — no need to upload again.", payStars: "⭐ Telegram Stars", payCard: "💳 Card (RUB)", paySbp: "📲 SBP (RUB)", payCrypto: "🪙 Crypto", pwBack: "← Back",
     teaserTitle: "Full report locked", teaserBody: "This free report shows only 2 of 8 categories. Unlock the full breakdown (masculinity, symmetry, eyes, mouth, nose, ears) plus personal recommendations.", teaserBtn: "Unlock full report",
     histEmpty: "No scores yet. Upload a photo — the result will be saved here.",
@@ -322,7 +322,7 @@ var I18N = {
     invoiceCreating: "Создаю счёт…", invoiceOpening: "Открываю Telegram…", invoiceErr: "Ошибка, ещё раз", netErr: "Сеть недоступна",
     pwPickMethod: "Выбери способ оплаты", pwPickPack: "Выбери пакет",
     tzTitle: "Полный разбор этого фото", tzWhat: "Что откроется:", tzCats: "ещё 6 категорий: маскулинность, симметрия, глаза, рот, нос, уши — с оценкой и пояснением",
-    tzRecs: "8–9 персональных рекомендаций под твоё лицо", tzOpen: "Открыть разбор", tzFive: "5 разборов", tzPer: "за разбор", tzOther: "Другие тарифы →",
+    tzRecs: "8–9 персональных рекомендаций под твоё лицо", tzOpen: "Открыть разбор", tzFive: "5 разборов", tzPer: "за разбор", tzOther: "Другие тарифы →", proTitle: "Pro-разбор", proFail: "Не получилось собрать Pro-разбор. Ничего не списано — попробуй ещё раз через минуту.",
     tzAfter: "После оплаты разбор этого фото откроется сам — фото заново не нужно.", payStars: "⭐ Telegram Stars", payCard: "💳 Картой (₽)", paySbp: "📲 СБП (₽)", payCrypto: "🪙 Криптой", pwBack: "← Назад",
     teaserTitle: "Полный разбор закрыт", teaserBody: "В бесплатном отчёте показаны только 2 категории из 8. Открой полный разбор (маскулинность, симметрия, глаза, рот, нос, уши) и персональные рекомендации.", teaserBtn: "Открыть полный разбор",
     histEmpty: "Пока нет оценок. Загрузите фото — результат сохранится здесь.",
@@ -2310,8 +2310,12 @@ async function callAI(metrics, shapeInfo) {
   try {
     // Фронт и профиль шлём ОТДЕЛЬНЫМИ изображениями (не склеиваем), чтобы модель
     // явно видела профиль и учитывала его в челюсти/носе.
-    var images = [oneToBase64(cleanImageCanvas || canvas)];
-    if (cleanSideCanvas) images.push(oneToBase64(cleanSideCanvas));
+    // После ухода на оплату фото пересжимается из сохранённой копии, и байты уже другие —
+    // воркер не узнал бы снимок и собрал новый разбор с другим баллом. Поэтому шлём ровно то,
+    // что ушло в первый раз (оно сохранено вместе с фото, см. saveResumePhotos).
+    var images = _resumeSent && _resumeSentFor === frontImg ? _resumeSent : [oneToBase64(cleanImageCanvas || canvas)];
+    if (images !== _resumeSent && cleanSideCanvas) images.push(oneToBase64(cleanSideCanvas));
+    _resumeSent = null; _lastSent = images; _lastSentFor = frontImg;
     var acc = getAccount();
     var body = JSON.stringify({ prompt: prompt, images: images, token: acc ? acc.token : null, lang: lang(), stable: STABLE_SCORE });
     var res = await fetchAiOnce(body);
@@ -2333,6 +2337,9 @@ async function callAI(metrics, shapeInfo) {
     renderAIReport(reportText, false, !!data.teaser);
     aiReport.classList.remove("hidden");
     fmStep("result");
+    // Pro строится поверх нейтрального текста (не дерзкого): числа те же, а проза ровнее.
+    _lastReport = data.teaser ? null : { text: data.text || "", images: images };
+    if (_lastReport) proAfterReport();
     // Подписи про сохранённый отчёт здесь намеренно нет. Повтор того же снимка ничем не
     // отличается от первого разбора: конвейер детерминированный (замер 30.09 - 20 повторов
     // из 20 совпали до десятой), значит модель вернула бы ровно этот же текст, и анализ
@@ -4184,15 +4191,17 @@ function photoDataUrl(img, maxSide, quality) {
   return c.toDataURL("image/jpeg", quality);
 }
 
+var _lastSent = null, _lastSentFor = null, _resumeSent = null, _resumeSentFor = null;   // картинки, ушедшие модели, и для какого фото
 function saveResumePhotos() {
   if (!frontImg) return;
-  // 1280 хватает и скану, и модели (ей уходит 672). Не влезло — пробуем меньше,
-  // а если и так нет места, вход работает как раньше, просто без продолжения.
-  [[1280, 0.9], [900, 0.85]].some(function (q) {
+  var sent = _lastSentFor === frontImg ? _lastSent : null;
+  // 1280 хватает и скану, и модели (ей уходит 672). Не влезло — пробуем меньше и без
+  // отправленных картинок, а если и так нет места, вход работает как раньше, без продолжения.
+  [[1280, 0.9, sent], [900, 0.85, sent], [900, 0.85, null]].some(function (q) {
     try {
       localStorage.setItem(RESUME_KEY, JSON.stringify({
         ts: Date.now(), front: photoDataUrl(frontImg, q[0], q[1]),
-        side: sideImg ? photoDataUrl(sideImg, q[0], q[1]) : null,
+        side: sideImg ? photoDataUrl(sideImg, q[0], q[1]) : null, sent: q[2],
       }));
       return true;
     } catch (e) { return false; }
@@ -4222,6 +4231,7 @@ function resumeSavedAnalysis() {
     load(d.side || "", function (side) {
       frontImg = front;
       sideImg = d.side ? side : null;
+      _resumeSent = d.sent || null; _resumeSentFor = front;
       document.getElementById("frontThumbImg").src = d.front;
       document.getElementById("frontPlaceholder").classList.add("hidden");
       document.getElementById("frontThumb").classList.remove("hidden");
@@ -4256,12 +4266,15 @@ function buyPack(pack, btn, payMethod) {
   var acc = getAccount();
   if (!acc) { backToUploadTop(); return; }
   if (btn) { btn.disabled = true; btn.textContent = t("invoiceCreating"); }
+  // Pro: вкладку открываем сразу в клике (после fetch её заблокирует), чтобы страница с отчётом
+  // и фото осталась — иначе после возврата пришлось бы заново скачивать и разбирать снимок.
+  var win = pack === "pro" && !tgMini() ? window.open("", "_blank") : null;
   fetch(WORKER_URL + "/buy", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: acc.token, pack: pack, lang: lang(), method: payMethod || "stars", src: TG_MINI ? "mini" + (/^ads_\w{1,20}$/.test(TG_MINI.start || "") ? ":" + TG_MINI.start : "") : "site" + dossierTag() + guestTag() }),
   }).then(function(r){ return r.json(); }).then(function(d){
     if (btn) btn.disabled = false;
-    if (d.error || !d.link) { if (btn) btn.textContent = t("invoiceErr"); return; }
+    if (d.error || !d.link) { if (win) win.close(); if (btn) btn.textContent = t("invoiceErr"); return; }
     fmStep("invoice_ok");
     if (btn) btn.textContent = t("invoiceOpening");
     var W = tgMini();
@@ -4269,10 +4282,13 @@ function buyPack(pack, btn, payMethod) {
       W.openInvoice(d.link, function (status) { if (status === "paid") { refreshAccount(); pwRecheck(true); } });
     } else if (W) {
       if (/^https:\/\/t\.me\//.test(d.link)) W.openTelegramLink(d.link); else W.openLink(d.link);
+    } else if (win) {
+      win.location = d.link;
     } else {
+      if (pack === "pro") try { localStorage.setItem(PRO_AFTER_KEY, String(Date.now())); } catch (e) {}
       // Страница сейчас уйдёт на оплату. Фото сохраняем в этом браузере (как при входе через
       // Telegram): вернётся в течение 30 минут — анализ того же фото запустится сам, уже платный.
-      if (frontImg && (_pwMode === "teaser" || _pendingAnalysis)) saveResumePhotos();
+      if (frontImg && (_pwMode === "teaser" || _pwMode === "pro" || _pendingAnalysis)) saveResumePhotos();
       window.location.href = d.link;
     }
     // Поллим баланс — после возврата из Telegram чип обновится сам.
@@ -4281,9 +4297,9 @@ function buyPack(pack, btn, payMethod) {
       refreshAccount();
       var pw = document.getElementById("paywall");
       if (pw && !pw.classList.contains("hidden")) pwRecheck(true);
-      if (++tries >= 24) clearInterval(iv);
+      if (++tries >= (win ? 120 : 24)) clearInterval(iv);   // оплата во вкладке может занять минуты
     }, 5000);
-  }).catch(function(){ if (btn) { btn.disabled = false; btn.textContent = t("netErr"); } });
+  }).catch(function(){ if (win) win.close(); if (btn) { btn.disabled = false; btn.textContent = t("netErr"); } });
 }
 
 (function initAccount() {
@@ -4368,7 +4384,71 @@ function gateThenAI(metrics, shapeInfo) {
   }).catch(function(){ runAfterGate(); }); // сеть легла — пусть решает воркер
 }
 
-function runAfterGate() { fmDossier.close(); var f = _afterGate; _afterGate = null; (f || startAI)(); }
+/* ───────────────────  Pro-разбор (pro.js)  ─────────────────── */
+// Второй запрос поверх полного разбора: балл тот же, модель пишет текст по частям лица и план,
+// pro.js рисует окно со слепком и замерами. Покупка: карточка на экране «Полный разбор этого фото»
+// (Pro включает и сам разбор) и карточка доплаты в конце оплаченного разбора (скидка proPct с сервера).
+var _lastReport = null;   // {text, images} последнего полного (не тизерного) разбора
+var _proWanted = false;   // в пейволле выбран Pro: перепроверка ждёт pro-кредит, а не любой анализ
+var _proAfter = false;    // Pro куплен с тизера: сначала соберётся полный разбор, за ним сразу Pro
+var _proCard = null, _proUpCard = null;
+var PRO_AFTER_KEY = "fm-pro-after";   // ушли на оплату со страницы — после возврата Pro соберётся сам
+function setProWanted(v) { _proWanted = v; _proAfter = v && _pwMode === "teaser"; }
+
+async function startPro() {
+  if (!_lastReport || !window.FMPro || !window._fmLandmarks) return;
+  var ru = lang() === "ru", acc = getAccount(), w = FMPro.wait(ru);
+  try {
+    var ms = FMPro.measure(window._fmLandmarks, ru, window._fmPoseMatrix);
+    var res = await fetchAiOnce(JSON.stringify({ prompt: FMPro.proPrompt(_lastReport.text, ms, ru), images: _lastReport.images,
+      token: acc ? acc.token : null, lang: lang(), stable: STABLE_SCORE, pro: true }));
+    var d = await res.json();
+    if (d.error === "pay") { w.close(); openProPay(); return; }
+    if (d.error || !d.text) { fmStep("ai_fail", d.code || "pro"); w.fail(t("proFail")); return; }
+    w.close();
+    fmStep("pro_open");
+    if (_proUpCard) { _proUpCard.stop(); _proUpCard.remove(); _proUpCard = null; }
+    FMPro.mountWeb(FMPro.fromReport(_lastReport.text, d.text, ms, ru, cleanImageCanvas));
+    refreshAccount();
+  } catch (e) { w.fail(t("proFail")); }
+}
+
+function openProPay() {
+  fetchStatus(true).then(function (st) {
+    if (st.error) { showPaywall("auth"); return; }
+    showPaywall("pay", st, "pro");
+  }).catch(function () {});
+}
+
+// После полного разбора: Pro уже куплен по пути — собираем сразу, иначе карточка доплаты в конце отчёта.
+function proAfterReport() {
+  if (!window.FMPro) return;
+  var flag = 0;
+  try { flag = +localStorage.getItem(PRO_AFTER_KEY) || 0; localStorage.removeItem(PRO_AFTER_KEY); } catch (e) {}
+  if (_proAfter || Date.now() - flag < RESUME_MAX_MS) { _proAfter = false; startPro(); return; }
+  var rep = _lastReport;
+  fetchStatus(true).then(function (st) {
+    if (st.error || rep !== _lastReport || !st.packs || !st.packs.pro) return;
+    var ru = lang() === "ru", p = st.packs.pro, ms = st.methods || [];
+    var m = ms.indexOf("rub") >= 0 || ms.indexOf("sbp") >= 0 ? "rub" : "stars", u = m === "stars" ? "⭐" : "₽";
+    var raw = m === "stars" ? p.stars : (p.lavaRub || p.rub), now = offerPrice(raw, st.proPct || 0, m), has = st.proLeft > 0;
+    if (_proUpCard) { _proUpCard.stop(); _proUpCard.remove(); }
+    _proUpCard = FMPro.offer({ ru: ru,
+      title: ru ? "Pro-разбор этого фото" : "Pro report for this photo",
+      sub: has ? (ru ? "Pro уже оплачен — соберётся по этому снимку." : "Pro is already paid — it will be built from this photo.")
+               : now < raw ? (ru ? "Полный разбор уже оплачен — Pro за разницу." : "You already paid for the full report — Pro for the difference.") : "",
+      cta: has ? (ru ? "Открыть Pro-разбор" : "Open Pro report") : "", price: now + u, was: now < raw ? raw + u : "",
+      hint: has ? "" : (ru ? "доплатить и открыть" : "pay and open"),
+      onBuy: function () { fmStep("pro_up_pick"); if (has) startPro(); else showPaywall("pay", st, "pro"); } });
+    aiReport.appendChild(_proUpCard);
+    if (window.IntersectionObserver) {
+      var io = new IntersectionObserver(function (e) { if (e[0].isIntersecting) { fmStep("pro_up_seen"); io.disconnect(); } }, { threshold: 0.5 });
+      io.observe(_proUpCard);
+    }
+  }).catch(function () {});
+}
+
+function runAfterGate() { fmDossier.close(); var f = _afterGate; _afterGate = null; _proWanted = false; (f || startAI)(); }
 
 function startAI() {
   if (!_pendingAnalysis) return;
@@ -4483,8 +4563,10 @@ function showPaywall(state, st, mode) {
     // Раньше шли одним шагом, и 12% выбора тарифа было средним по ним.
     var pickStep = null;
     if (_pwMode === "teaser") { tzStep("pw_teaser"); pickStep = "tz_pick"; _afterGate = rerunFullReport; }
+    else if (_pwMode === "pro") { pickStep = "pro_up_pick"; _afterGate = startPro; }
     else if (_pendingAnalysis) { fmStep("pw_gate"); pickStep = "gate_pick"; }
     function picked() { fmStep("pack_pick"); if (pickStep === "tz_pick") tzStep(pickStep); else if (pickStep) fmStep(pickStep); }
+    var proPct = (st && st.proPct) || 0;
     var packs = (st && st.packs) || {
       p1: { stars: 45, rub: 70, lavaRub: 70, oldStars: 39, oldRub: 62, oldLavaRub: 62 },
       p5: { stars: 99, rub: 149, lavaRub: 149, oldStars: 99, oldRub: 149, oldLavaRub: 149 },
@@ -4506,7 +4588,7 @@ function showPaywall(state, st, mode) {
     // Сколько анализов в пакете — для подписи «цена за анализ». У одиночного она
     // совпадает с ценой, поэтому подписывается только пятёрка (как и в боте).
     var PACK_UNITS = { p5: 5 };
-    var packNames = { p1: t("packP1"), p5: t("packP5"), h1: "⏱ " + t("packH1"), d1: "🔥 " + t("packD1"), m1: "👑 " + t("packM1"), gpdf: "📄 " + t("packGpdf") };
+    var packNames = { p1: t("packP1"), p5: t("packP5"), h1: "⏱ " + t("packH1"), d1: "🔥 " + t("packD1"), m1: "👑 " + t("packM1"), gpdf: "📄 " + t("packGpdf"), pro: t("proTitle") };
     var methodNames = { stars: t("payStars"), rub: t("payCard"), sbp: t("paySbp"), crypto: t("payCrypto") };
     // 14.11.2026: сначала тарифы с ценой, потом способ оплаты. Раньше первым шагом был выбор
     // способа без единой цены — из открывших пейволл тариф выбирали 11% (шаг pack_pick).
@@ -4517,7 +4599,11 @@ function showPaywall(state, st, mode) {
       return method === "stars" ? p.oldStars : (((method === "rub" || method === "sbp") && p.oldLavaRub) ? p.oldLavaRub : p.oldRub);
     }
     // Цена с оффером результата — та же формула, что applyDiscount в воркере (ведение — без оффера).
-    function payPrice(id, p, method) { return offerPct && id !== "guide" ? offerPrice(rawPrice(p, method), offerPct, method) : rawPrice(p, method); }
+    function payPrice(id, p, method) {
+      // У Pro своя цена с сервера: доплата после оплаченного разбора и оффер уже сведены в proPct.
+      if (id === "pro") return offerPrice(rawPrice(p, method), proPct, method);
+      return offerPct && id !== "guide" ? offerPrice(rawPrice(p, method), offerPct, method) : rawPrice(p, method);
+    }
     function unitOf(method) { return method === "stars" ? "⭐" : "₽"; }
     // Способы в порядке показа: в мини-аппе звёзды первыми — они открываются родным окном Telegram.
     var order = tgMini() ? ["stars", "rub", "sbp", "crypto"] : ["rub", "sbp", "stars", "crypto"];
@@ -4527,15 +4613,17 @@ function showPaywall(state, st, mode) {
     // Шаг 2: способ оплаты для выбранного тарифа, у каждого — его точная цена.
     function showMethods(id) {
       var p = packs[id]; if (!p) return;
+      // Выбрали Pro — после оплаты ждём pro-кредит (pwRecheck) и собираем Pro. Передумали — обычный путь.
+      setProWanted(id === "pro");
       if (avail.length === 1) { buyPack(id, null, avail[0]); return; }
       actions.innerHTML = "";
-      title.textContent = (home === renderTeaser && { p1: t("tzOpen"), p5: t("tzFive") }[id]) || packNames[id] || t("pwPickPack");
+      title.textContent = (home === renderTeaser && { p1: t("tzOpen"), p5: t("tzFive") }[id]) || (id === "pro" ? t("proTitle") : packNames[id]) || t("pwPickPack");
       sub.textContent = t("pwPickMethod");
       avail.forEach(function (m) {
         var was = payPrice(id, p, m) < rawPrice(p, m) ? " <s class='pw-was'>" + rawPrice(p, m) + unitOf(m) + "</s>" : "";
         btn(methodNames[m] + " — " + was + " " + payPrice(id, p, m) + unitOf(m), "pw-btn pw-btn-main", function (b) { buyPack(id, b, m); });
       });
-      btn(t("pwBack"), "pw-btn pw-btn-ghost", function(){ home(); });
+      if (home !== renderPro) btn(t("pwBack"), "pw-btn pw-btn-ghost", function(){ home(); });
     }
     // Шаг 1: тарифы с ценой в валюте витрины.
     function packBtn(id) {
@@ -4597,7 +4685,13 @@ function showPaywall(state, st, mode) {
         var now = payPrice(id, p, m), raw = rawPrice(p, m);
         return { now: now, was: now < raw ? " <s class='pw-was'>" + raw + u + "</s>" : "" };
       }
-      var one = priced("p1"), five = priced("p5");
+      var one = priced("p1"), five = priced("p5"), pr = priced("pro");
+      // Pro первым (best → good, замер INSEAD: +10% выручки): на его фоне 79 ₽ за разбор выглядит мелочью.
+      if (pr && window.FMPro && FMPro.offer) {
+        var card = FMPro.offer({ ru: lang() === "ru", price: pr.now + u, was: pr.now < rawPrice(packs.pro, m) ? rawPrice(packs.pro, m) + u : "",
+          onBuy: function () { picked(); fmStep("pro_pick"); showMethods("pro"); } });
+        actions.appendChild(card); _proCard = card; fmStep("pro_seen");
+      }
       if (one) btn(t("tzOpen") + " — " + one.was + " " + one.now + u, "pw-btn pw-btn-main", function(){ picked(); showMethods("p1"); });
       if (five) btn(t("tzFive") + " — " + five.was + " " + five.now + u + " <i class='pw-per'>" + Math.round(five.now / 5) + u + " " + t("tzPer") + "</i>",
         "pw-btn pw-btn-main pw-btn-second", function(){ picked(); showMethods("p5"); });
@@ -4607,7 +4701,9 @@ function showPaywall(state, st, mode) {
       actions.appendChild(note);
       paidBtn();
     }
-    var home = _pwMode === "teaser" ? renderTeaser : renderList;
+    // Доплата до Pro с конца оплаченного разбора: сразу способы оплаты, без списка тарифов.
+    function renderPro() { showMethods("pro"); paidBtn(); }
+    var home = _pwMode === "teaser" ? renderTeaser : _pwMode === "pro" ? renderPro : renderList;
     home();
   }
 
@@ -4617,6 +4713,7 @@ function showPaywall(state, st, mode) {
 
 function hidePaywall() {
   var pw = document.getElementById("paywall");
+  if (_proCard) { _proCard.stop(); _proCard = null; }
   if (!pw) return;
   pw.classList.remove("in");
   setTimeout(function(){ pw.classList.add("hidden"); }, 350);
@@ -4631,7 +4728,8 @@ function pwRecheck(silent) {
     if (st.error) { if (!silent) showPaywall("auth"); return; }
     renderAccount(st);
     if (st.subscribed && _pwSubSeen) fmStep("sub_ok");
-    if ((st.unlimUntil && st.unlimUntil > Date.now()) || st.freeLeft > 0 || st.credits > 0) { hidePaywall(); runAfterGate(); }
+    var ok = _proWanted ? st.proLeft > 0 : ((st.unlimUntil && st.unlimUntil > Date.now()) || st.freeLeft > 0 || st.credits > 0);
+    if (ok) { hidePaywall(); runAfterGate(); }
     else if (!silent) {
       // После входа гейт подписки или оплаты тоже считаем: раньше их видели только те, кто пришёл уже залогиненным.
       var gs = !st.subscribed && !st.guest ? "sub" : "pay";
@@ -4644,7 +4742,7 @@ function pwRecheck(silent) {
 (function initPaywall() {
   var x = document.getElementById("pwClose");
   if (x) x.addEventListener("click", function(){
-    if (_pwMode === "teaser") { hidePaywall(); _afterGate = null; _pwMode = null; return; }   // остаёмся на своём результате
+    if (_pwMode === "teaser" || _pwMode === "pro") { hidePaywall(); _afterGate = null; _pwMode = null; setProWanted(false); return; }   // остаёмся на своём результате
     if (fmDossier.isOpen()) { hidePaywall(); return; }   // закрыли вход поверх досье — остаёмся в досье
     hidePaywall();
     _pendingAnalysis = null;

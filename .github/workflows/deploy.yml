@@ -28,7 +28,7 @@ jobs:
         run: |
           mkdir -p _site
           cp -R \
-            index.html app.js style.css sharevideo.js wallet.html giveaway.html \
+            index.html app.js style.css sharevideo.js pro.js wallet.html giveaway.html \
             glossary.html glossary-en.html terms.html terms-en.html privacy.html privacy-en.html \
             fwhr.html psl-shkala.html psl-tiers.html canthal-tilt.html feedback.html faq.html token.html \
             research.html media.html \
