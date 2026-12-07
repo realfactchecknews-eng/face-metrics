@@ -410,7 +410,7 @@ function applyLang() {
     ["#consentModal .consent-title", "consentTitle"],
     [".consent-check-row span", "consentCheck"],
     ["#consentAccept", "consentAccept"], ["#consentDecline", "consentDecline"],
-    ["#tipsEyebrow", "tipsEyebrow"], ["#tipsTitle", "tipsTitle"],
+    ["#tipsEyebrow", "tipsEyebrow"], ["#tipsTitle", "tipsTitle"], ["#slotTipsBtn", "tipsTitle"],
     ["#tipsNote", "tipsNote"], ["#tipsGo", "tipsGo"], ["#tipsBack", "tipsBack"],
   ];
   var HTML = [
@@ -638,7 +638,9 @@ window.addEventListener("DOMContentLoaded", function() {
   apiProbe();
   runIntro();
   var beginBtn = document.getElementById("beginBtn");
-  if (beginBtn) beginBtn.addEventListener("click", enterMenu);
+  // 07.12.2026: «Начать анализ» — сразу на загрузку фото, меню — кнопкой «← Меню». Раньше открывалось
+// меню, а кнопка анализа на телефоне была ниже первого экрана: до загрузки доходили 59% посетителей.
+  if (beginBtn) beginBtn.addEventListener("click", jumpToAnalysis);
   try { initDemo(); } catch (e) { console.error(e); }
 });
 
@@ -843,33 +845,19 @@ function showConsent() {
   if (m) m.classList.remove("hidden");
 }
 
-/* ═══════════ Соглашение и памятка по съёмке: строгая очередь ═══════════
-   Два окна никогда не показываются одновременно. Порядок всегда один:
-   сначала соглашение (если ещё не принято), потом памятка (если её ещё не
-   видели), и только затем сам запуск. Куда идти дальше, помнит _afterGates —
-   поэтому и анализ, и дуэль пользуются одним и тем же механизмом. */
-var TIPS_KEY = "fm-tips-v1";
+/* ═══════════ Соглашение перед первым анализом ═══════════
+   Куда идти после «Принимаю», помнит _afterGates — анализ и дуэль пользуются одним механизмом.
+   07.12.2026: памятка по съёмке больше не встаёт вторым окном (её показывали уже после выбора
+   фото, когда переснимать поздно) — она открывается ссылкой «Как сфотографироваться» у фото. */
 var _afterGates = null;
 
 // v3 с 02.11.2026: новые редакции оферты и политики (Метрика, хранение результатов,
 // розыгрыши, рассылки) — согласие запрашивается у всех заново.
-function gatesPassed() {
-  return localStorage.getItem("fm-consent-v3") === "1" &&
-         localStorage.getItem(TIPS_KEY) === "1";
-}
-
 // Вызывать вместо прямого запуска. Возвращает true, если можно идти дальше.
 function runWithGates(next) {
   _afterGates = next;
   if (localStorage.getItem("fm-consent-v3") !== "1") { showConsent(); return false; }
-  if (localStorage.getItem(TIPS_KEY) !== "1")        { showTips();    return false; }
   return true;
-}
-
-function showTips() {
-  var m = document.getElementById("tipsModal");
-  if (!m) { finishGates(); return; }
-  m.classList.remove("hidden");
 }
 
 function finishGates() {
@@ -881,24 +869,14 @@ function finishGates() {
 (function initTips() {
   var modal = document.getElementById("tipsModal");
   if (!modal) return;
-  var go = document.getElementById("tipsGo");
-  var back = document.getElementById("tipsBack");
-  if (go) go.addEventListener("click", function () {
-    localStorage.setItem(TIPS_KEY, "1");
-    modal.classList.add("hidden");
-    finishGates();
-  });
-  // «Назад» закрывает памятку и НЕ запускает анализ: человек мог захотеть
-  // переснять фото. Флаг при этом не ставим — покажем ещё раз.
-  if (back) back.addEventListener("click", function () {
-    modal.classList.add("hidden");
-    _afterGates = null;
+  ["tipsGo", "tipsBack"].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.addEventListener("click", function () { modal.classList.add("hidden"); });
   });
 })();
 
-// Ссылка «как фотографироваться» — открывает памятку принудительно, без запуска.
+// Ссылка «Как сфотографироваться» у фото — только показывает памятку.
 window.fmShowTips = function () {
-  _afterGates = null;
   var m = document.getElementById("tipsModal");
   if (m) m.classList.remove("hidden");
 };
@@ -918,9 +896,7 @@ window.fmShowTips = function () {
     localStorage.setItem("fm-consent-v3", "1");
     localStorage.setItem("fm-consent-date", new Date().toISOString());
     modal.classList.add("hidden");
-    // Дальше по очереди: памятка по съёмке, потом то, что ждало (анализ или дуэль).
-    if (localStorage.getItem(TIPS_KEY) !== "1") showTips();
-    else finishGates();
+    finishGates();
   });
   decline.addEventListener("click", function() { modal.classList.add("hidden"); _afterGates = null; });
 })();
@@ -2445,6 +2421,7 @@ function backToUploadTop() {
   document.getElementById("uploadSection").classList.remove("hidden");
   document.body.classList.remove("analyzing");
   var bar = document.getElementById("accountBar");
+  if (bar) bar.classList.remove("acc-quiet");
   if (bar) { bar.scrollIntoView({ behavior: "smooth", block: "center" }); bar.classList.add("acc-pulse"); setTimeout(function(){ bar.classList.remove("acc-pulse"); }, 1600); }
 }
 
@@ -3889,10 +3866,15 @@ function renderAccount(status) {
   if (!status || !status.user) {
     _lastAccountStatus = null;
     out.classList.remove("hidden"); inn.classList.add("hidden");
+    // 07.12.2026: без входа плашку не показываем — первым на экране загрузки было «Войди через
+    // Telegram» ещё до фото. Вход спросит гейт после скана; кнопки, которым нужен вход, открывают
+    // плашку через backToUploadTop.
+    document.getElementById("accountBar").classList.add("acc-quiet");
     mountTgWidget();
     return;
   }
   _lastAccountStatus = status;
+  document.getElementById("accountBar").classList.remove("acc-quiet");
   out.classList.add("hidden"); inn.classList.remove("hidden");
   var av = document.getElementById("accAvatar");
   if (status.user.photo_url) { av.src = status.user.photo_url; av.style.display = ""; }
@@ -4786,7 +4768,6 @@ function pwRecheck(silent) {
    A/B: половина посетителей (DOSSIER_SHARE) видит досье, остальные — прежний гейт. Шаги воронки
    gate_auth_d / dos_cta / auth_ok_d; контроль = общий шаг минус шаг с «_d».
    Только сайт и только русский: в мини-аппе гейта входа нет, тексты досье пока не переведены. */
-var DOSSIER_SHARE = 0.5;
 // Маска человека (MediaPipe selfie_segmenter, 250 КБ в vendor/): без неё стена за спиной такая же
 // светлая, как лицо, слипается с головой, а причёску приходилось обрезать овалом. Считаем по копии
 // не больше 512 px — маска приходит в размер входа, на 12 Мп это 48 МБ. Не вышло — досье без маски.
@@ -4807,14 +4788,10 @@ function segPerson(src) {
     return out;
   }).catch(function (e) { console.warn("segPerson", e); return null; });
 }
-function dossierOn() {
-  if (TG_MINI || lang() !== "ru") return false;
-  try {
-    var v = localStorage.getItem("fm-dossier");
-    if (v !== "1" && v !== "0") { v = Math.random() < DOSSIER_SHARE ? "1" : "0"; localStorage.setItem("fm-dossier", v); }
-    return v === "1";
-  } catch (e) { return false; }
-}
+// 07.12.2026: A/B закрыт в пользу контроля. За 01–07.12 с досье вошли 42% (502 из 1198), без него
+// 57%; покупок с сайта site:d1 16 против site:d0 24. Откат — вернуть случайный выбор 50/50.
+// ponytail: модуль досье (fmDossier, segPerson) остался без вызова, удалить, если не вернём.
+function dossierOn() { return false; }
 // Покупка с сайта помечается вариантом досье (site:d1 / site:d0): решать A/B по выручке, а не только
 // по входу. Вариант браузера, а не «видел в этой сессии»: покупают и позже, с другого захода.
 function dossierTag() { try { var v = localStorage.getItem("fm-dossier"); return v === "1" || v === "0" ? ":d" + v : ""; } catch (e) { return ""; } }

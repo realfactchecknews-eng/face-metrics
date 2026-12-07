@@ -13,7 +13,8 @@ assert.match(app, /function runAfterGate\(\) \{ fmDossier\.close\(\);/, 'runAfte
 // Крестик входа поверх досье не выбрасывает человека к загрузке.
 assert.match(app, /if \(fmDossier\.isOpen\(\)\) \{ hidePaywall\(\); return; \}/, 'крестик входа возвращает в досье');
 // Мини-апп и английский — без досье (там нет гейта входа / нет перевода).
-assert.match(app, /function dossierOn\(\) \{\s*if \(TG_MINI \|\| lang\(\) !== "ru"\) return false;/, 'досье только на сайте и по-русски');
+// 07.12.2026: A/B досье закрыт, гейт без досье у всех.
+assert.match(app, /function dossierOn\(\) \{ return false; \}/, "досье выключено");
 // Шаги A/B есть в воронке воркера — иначе /funnel их молча выбросит.
 for (const s of ['gate_auth_d', 'dos_cta', 'auth_ok_d']) assert.ok(worker.includes(`['${s}',`), `шаг ${s} в FUNNEL_STEPS`);
 assert.equal((app.match(/fmStep\("auth_ok"\); if \(dossierSeen\(\)\) fmStep\("auth_ok_d"\);/g) || []).length, 2, 'вход после досье считается в обоих путях входа');
