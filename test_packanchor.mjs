@@ -34,4 +34,13 @@ flat.p5.lavaRub = flat.p5.rub = flat.p1.lavaRub * flat.p5.credits;
 assert.ok(!/×\d/.test(row(build(flat, 'ru')('rub', 'ru', 0, 0), 'p5')),
   'при равной цене за анализ значок выгоды остался');
 
+// Запасной список цен в app.js (на случай недоступного воркера) должен совпадать с PACKS:
+// 07.12 там висели 70 ₽ и 45 ⭐ при настоящих 79.
+{
+  const a = readFileSync('app.js', 'utf8'), i = a.indexOf('var packs = (st && st.packs) || {');
+  const fb = new Function('return ' + a.slice(a.indexOf('{', i + 30), a.indexOf('};', i) + 1))(), real = packsOf();
+  for (const k of Object.keys(fb)) for (const f of Object.keys(fb[k]))
+    assert.equal(fb[k][f], real[k][f], `запасная цена app.js ${k}.${f} разошлась с PACKS`);
+}
+
 console.log('якорь на пятёрку: все проверки прошли');

@@ -54,7 +54,7 @@ const AI_PHASES = [
 ];
 
 const HUD_TOKENS = [
-  "LM:468","SYM:0.918","fWHR:1.847","CANT:+2.1deg","NPC:0.726",
+  "LM:478","SYM:0.918","fWHR:1.847","CANT:+2.1deg","NPC:0.726",
   "CBR:1.314","IPD:63.2mm","PSL:pending","GAN:124.3deg","NLA:91deg",
   "MSR:0.974","malar+","0xF2A4B1","0xA3C788","0xD1B9","0x8E2F4C",
 ];
@@ -178,7 +178,7 @@ var I18N = {
       "<div class='how-hero'><img src='how-scan.jpg' alt='AI face landmark scanning' loading='lazy' /></div>" +
       "<p class='how-intro'>FaceRate turns one photo into a structured, numbers-first breakdown of your facial geometry — the same landmark math used in anthropometry and clinical photogrammetry, just automated and instant.</p>" +
       "<div class='how-steps'>" +
-      "<div class='how-step'><div class='how-step-num'>1</div><div class='how-step-body'><h4>On-device face mapping</h4><p>468 facial landmarks are detected right in your browser via MediaPipe — cheekbone width, jaw width, fWHR, canthal tilt, symmetry score, face shape. Nothing leaves your device at this step.</p></div></div>" +
+      "<div class='how-step'><div class='how-step-num'>1</div><div class='how-step-body'><h4>On-device face mapping</h4><p>478 facial landmarks are detected right in your browser via MediaPipe — cheekbone width, jaw width, fWHR, canthal tilt, symmetry score, face shape. Nothing leaves your device at this step.</p></div></div>" +
       "<div class='how-step'><div class='how-step-num'>2</div><div class='how-step-body'><h4>AI interpretation</h4><p>Your photo and the measured geometry are sent to a vision model, which reads the numbers in context — proportion, harmony, gender-typical markers — the way a trained eye would, not just raw math.</p></div></div>" +
       "<div class='how-step'><div class='how-step-num'>3</div><div class='how-step-body'><h4>Full report</h4><p>An overall PSL-style score, an 8-category breakdown (symmetry, eyes/canthal tilt, midface, jawline, nose, lips/cheekbones, skin, grooming), and 8-9 concrete, actionable recommendations.</p></div></div>" +
       "<div class='how-step'><div class='how-step-num'>4</div><div class='how-step-body'><h4>Track & compare</h4><p>Every score is saved to your history so you can track progress over time, share a result card, or run a head-to-head \"Who Moggs\" comparison against a friend.</p></div></div>" +
@@ -209,7 +209,7 @@ var I18N = {
     errAnotherPhoto: "Upload another photo",
     errNotCharged: "The analysis was not charged.",
     tCompare: "Who Moggs?", tCompareSub: "Face-off: compare two faces",
-    cmpTitle: "Who Moggs?", cmpSub: "Upload two faces — AI decides who mogs whom. 1 credit.",
+    cmpTitle: "Who Moggs?", cmpSub: "Upload two faces — AI decides who mogs whom. 2 analyses.",
     cmpRun: "FACE-OFF", cmpLoading: "DECIDING WHO MOGS…", cmpAgain: "↻ New face-off",
     cmpCost: "A face-off costs 2 analyses",
     cmpNeedTwo: "Add both photos first.", cmpNoFaceA: "No face detected in photo A.",
@@ -331,7 +331,7 @@ var I18N = {
       "<div class='how-hero'><img src='how-scan.jpg' alt='Сканирование лица нейросетью' loading='lazy' /></div>" +
       "<p class='how-intro'>FaceRate превращает одну фотографию в структурированный, основанный на цифрах разбор геометрии лица — те же принципы, что в антропометрии и клинической фотограмметрии, только автоматизированные и мгновенные.</p>" +
       "<div class='how-steps'>" +
-      "<div class='how-step'><div class='how-step-num'>1</div><div class='how-step-body'><h4>Разметка лица на устройстве</h4><p>468 точек лица определяются прямо в браузере через MediaPipe — ширина скул, ширина челюсти, fWHR, кантальный наклон, симметрия, форма лица. Фото на этом шаге никуда не отправляется.</p></div></div>" +
+      "<div class='how-step'><div class='how-step-num'>1</div><div class='how-step-body'><h4>Разметка лица на устройстве</h4><p>478 точек лица определяются прямо в браузере через MediaPipe — ширина скул, ширина челюсти, fWHR, кантальный наклон, симметрия, форма лица. Фото на этом шаге никуда не отправляется.</p></div></div>" +
       "<div class='how-step'><div class='how-step-num'>2</div><div class='how-step-body'><h4>Интерпретация ИИ</h4><p>Фото и измеренная геометрия отправляются vision-модели, которая читает цифры в контексте — пропорции, гармонию, гендерно-типичные маркеры — так, как это сделал бы натренированный взгляд, а не просто голая математика.</p></div></div>" +
       "<div class='how-step'><div class='how-step-num'>3</div><div class='how-step-body'><h4>Полный отчёт</h4><p>Общий PSL-балл, разбор по 8 категориям (симметрия, глаза/кантальный наклон, мидфейс, джоулайн, нос, губы/скулы, кожа, груминг) и 8-9 конкретных, применимых рекомендаций.</p></div></div>" +
       "<div class='how-step'><div class='how-step-num'>4</div><div class='how-step-body'><h4>Прогресс и сравнение</h4><p>Каждый результат сохраняется в историю, чтобы отслеживать прогресс, делиться карточкой результата или устроить дуэль «Who Moggs» с другом.</p></div></div>" +
@@ -362,7 +362,7 @@ var I18N = {
     errAnotherPhoto: "Загрузить другое фото",
     errNotCharged: "Анализ не списан.",
     tCompare: "Who Moggs?", tCompareSub: "Дуэль: сравни два лица",
-    cmpTitle: "Who Moggs?", cmpSub: "Загрузи два лица — ИИ решит, кто кого моггает. 1 кредит.",
+    cmpTitle: "Who Moggs?", cmpSub: "Загрузи два лица — ИИ решит, кто кого моггает. 2 анализа.",
     cmpRun: "ДУЭЛЬ", cmpLoading: "РЕШАЮ, КТО МОГГАЕТ…", cmpAgain: "↻ Новая дуэль",
     cmpCost: "Дуэль стоит 2 анализа",
     cmpNeedTwo: "Сначала добавь оба фото.", cmpNoFaceA: "На фото A не найдено лицо.",
@@ -1451,8 +1451,8 @@ function renderProportions(lm, pose) {
              '<span class="prop-tag ' + r.level + '">' + r.verdict + '</span></div>';
     }).join('') +
     '<p class="prop-note">' + (lang() === 'ru'
-      ? 'Посчитано по 468 точкам лица.'
-      : 'Measured from 468 facial landmarks.') + '</p>';
+      ? 'Посчитано по 478 точкам лица.'
+      : 'Measured from 478 facial landmarks.') + '</p>';
   host.classList.remove('hidden');
 }
 
@@ -4568,11 +4568,12 @@ function showPaywall(state, st, mode) {
     function picked() { fmStep("pack_pick"); if (pickStep === "tz_pick") tzStep(pickStep); else if (pickStep) fmStep(pickStep); }
     var proPct = (st && st.proPct) || 0;
     var packs = (st && st.packs) || {
-      p1: { stars: 45, rub: 70, lavaRub: 70, oldStars: 39, oldRub: 62, oldLavaRub: 62 },
-      p5: { stars: 99, rub: 149, lavaRub: 149, oldStars: 99, oldRub: 149, oldLavaRub: 149 },
-      h1: { stars: 139, rub: 199, lavaRub: 199, oldStars: 139, oldRub: 199, oldLavaRub: 199 },
-      d1: { stars: 219, rub: 299, lavaRub: 299, oldStars: 219, oldRub: 299, oldLavaRub: 299 },
-      m1: { stars: 749, rub: 999, lavaRub: 999, oldStars: 749, oldRub: 999, oldLavaRub: 999 },
+      // Только на случай недоступного воркера; держать равным PACKS в worker.js (проверяет test_packanchor).
+      p1: { stars: 79, rub: 79, lavaRub: 79, oldStars: 99, oldRub: 99, oldLavaRub: 99 },
+      p5: { stars: 149, rub: 149, lavaRub: 149, oldStars: 149, oldRub: 149, oldLavaRub: 149 },
+      h1: { stars: 199, rub: 199, lavaRub: 199, oldStars: 199, oldRub: 199, oldLavaRub: 199 },
+      d1: { stars: 299, rub: 299, lavaRub: 299, oldStars: 299, oldRub: 299, oldLavaRub: 299 },
+      m1: { stars: 999, rub: 999, lavaRub: 999, oldStars: 999, oldRub: 999, oldLavaRub: 999 },
     };
     var saleEndsAt = (st && st.saleEndsAt) || 0;
     var offerPct = st && st.offerEndsAt > Date.now() ? (st.offerPct || 0) : 0;
@@ -5744,7 +5745,7 @@ const CAT_RU = {
 
 const PARAMS = [
   { k:'СИММЕТРИЯ', n:'Симметрия', v:7.1, prev:7.0,
-    what:'Насколько совпадают половины лица. Считается по 468 точкам, которые ставит анализатор.',
+    what:'Насколько совпадают половины лица. Считается по 478 точкам, которые ставит анализатор.',
     ctrl:'Частично. Костная асимметрия не меняется, но заметная часть перекоса - это отёк, привычка спать на одном боку и наклон головы.',
     todo:['Спать на спине - сон лицом в подушку годами усиливает асимметрию','Убрать соль и алкоголь: односторонний отёк читается как перекос','Проверить осанку и положение головы за компьютером'] },
   { k:'ГЛАЗА_CANTHAL_TILT', n:'Глаза · canthal tilt', v:6.4, prev:6.0,
