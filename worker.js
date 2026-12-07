@@ -719,7 +719,8 @@ async function analyze(request, env) {
     const ru = body.lang !== 'en';
     // Что именно случилось — в лог, чтобы по коду со скриншота найти запрос.
     console.log('AI failed', JSON.stringify({ emptyKind, lastStatus, lastErr: String(lastErr).slice(0, 200), isTeaser, trail }));
-    await logAiFail(env, { t: Date.now(), emptyKind, lastErr: String(lastErr).slice(0, 200), trail }).catch(() => {});
+    await logAiFail(env, { t: Date.now(), emptyKind, lastErr: String(lastErr).slice(0, 200), trail, where: coloOf(request) }).catch(() => {});
+    await bumpColo(env, request, 1).catch(() => {});
     if (emptyKind === 'refusal') {
       return json({ error: 'model', code: 'E-REF', text: ru
         ? 'Модель отклонила это фото — такое бывает с нечётким кадром, сильными фильтрами или когда в кадре не одно лицо. Попробуйте другое: лицо крупно и анфас, хорошее освещение, без фильтров и посторонних.'
@@ -758,6 +759,7 @@ async function analyze(request, env) {
   // provider в логе обязателен: по жалобе «вчера было другое число» только он и показывает,
   // на каком бэкенде считали. См. замер 28.09.2026.
   console.log('AI ok', JSON.stringify({ model, provider: data.provider ?? null, usedBackup, stable, isTeaser, usage: data.usage ?? null }));
+  await bumpColo(env, request, 0).catch(() => {});
 
   let text = data.choices[0].message.content;
   if (cacheKey) {
@@ -4347,6 +4349,18 @@ async function mediaWebhook(request, env) {
 
 // ─── Тикеты (открытые обращения) и лог транзакций — общие JSON-списки в KV ───
 // Последние 100 провалов анализа с цепочкой моделей: `wrangler kv key get aifail --remote`.
+// 07.12.2026: 403 «Access denied by security policy» — гипотеза, что OpenRouter режет по региону
+// точки Cloudflare, откуда воркер делает запрос (она рядом с посетителем). Счёт удач/провалов
+// по точке и стране за сутки: `wrangler kv key get aicolo:ГГГГ-ММ-ДД --remote` → {"DME RU":[ok,fail]}.
+// ponytail: гонка записи в KV теряет часть счёта, для сравнения долей хватает.
+const coloOf = (request) => `${request.cf?.colo || '?'} ${request.cf?.country || '?'}`;
+async function bumpColo(env, request, i) {
+  const key = `aicolo:${new Date().toISOString().slice(0, 10)}`;
+  const m = JSON.parse(await env.RATE_LIMIT.get(key) || '{}');
+  const w = coloOf(request);
+  (m[w] = m[w] || [0, 0])[i]++;
+  await env.RATE_LIMIT.put(key, JSON.stringify(m), { expirationTtl: 30 * 24 * 3600 });
+}
 async function logAiFail(env, rec) {
   const list = await getList(env, 'aifail');
   list.unshift(rec);
