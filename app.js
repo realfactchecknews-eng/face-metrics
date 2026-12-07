@@ -635,6 +635,7 @@ function runIntro() {
 
 window.addEventListener("DOMContentLoaded", function() {
   fmStep("visit");
+  apiProbe();
   runIntro();
   var beginBtn = document.getElementById("beginBtn");
   if (beginBtn) beginBtn.addEventListener("click", enterMenu);
@@ -702,6 +703,31 @@ function fmStep(step, code) {
     sessionStorage.setItem(key, "1");
   } catch (e) { /* без хранилища шаг может посчитаться повторно */ }
   try { navigator.sendBeacon(WORKER_URL + "/funnel", new Blob([JSON.stringify({ step: step, code: code })], { type: "text/plain" })); } catch (e) {}
+}
+
+// 07.12.2026: доходит ли до воркера (он на Cloudflare, его душат провайдеры) запрос размером
+// с фото. Итог — параметр визита в Метрике: она открывается в России без VPN, и там же видна
+// страна. Отчёт: Посетители → Параметры визитов → api_probe. «ok» — оба запроса прошли,
+// иначе small_X_big_Y: маленький (1 КБ) и как фото (200 КБ), X/Y = ok / timeout / error / httpNNN.
+// Если маленький проходит, а большой нет — это обрыв Cloudflare по объёму, как в августе.
+function apiProbe() {
+  if (location.hostname === "localhost" || location.hostname === "127.0.0.1") return;
+  try { if (sessionStorage.getItem("fm-probe")) return; sessionStorage.setItem("fm-probe", "1"); } catch (e) { return; }
+  function send(kb) {
+    var ctl = new AbortController(), t0 = Date.now(), tm = setTimeout(function () { ctl.abort(); }, 20000);
+    return fetch(WORKER_URL + "/funnel", { method: "POST", headers: { "Content-Type": "text/plain" }, signal: ctl.signal,
+      body: '{"pad":"' + "x".repeat(kb * 1024) + '"}' })
+      .then(function (r) { clearTimeout(tm); return r.ok ? "ok" : "http" + r.status; },
+            function () { clearTimeout(tm); return Date.now() - t0 > 19000 ? "timeout" : "error"; });
+  }
+  setTimeout(function () {
+    send(1).then(function (small) {
+      send(200).then(function (big) {
+        var v = small === "ok" && big === "ok" ? "ok" : "small_" + small + "_big_" + big;
+        try { ym(110520471, "params", { api_probe: v }); ym(110520471, "reachGoal", v === "ok" ? "api_probe_ok" : "api_probe_fail"); } catch (e) {}
+      });
+    });
+  }, 6000);
 }
 
 function syncDemoCta() {
