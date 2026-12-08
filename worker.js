@@ -464,7 +464,10 @@ async function analyze(request, env) {
   }
   // Тизер (урезанный отчёт) — только для новичков, которые никогда не покупали.
   // Те, кто хоть раз покупал, получают ПОЛНЫЙ бесплатный анализ раз в 3 дня — бонус лояльности.
-  const isTeaser = mode === 'free' && !buyer;
+  // Pro-кредит без покупок (приз розыгрыша, /testgrant): тизер не даёт кнопки «Открыть Pro»
+  // (Pro строится поверх ПОЛНОГО разбора), и человеку предлагали заплатить за уже выданное.
+  const isTeaser = mode === 'free' && !buyer
+    && !(parseInt(await env.RATE_LIMIT.get(`pro:${tgid}`) || '0', 10) > 0);
 
   // Всё, что нужно для списания. Собрано один раз: и путь через модель, и возврат из кэша
   // списывают через chargeQuota() с этим объектом, чтобы расчёт не мог разойтись.
@@ -1281,8 +1284,8 @@ async function runGiveawayDraw(env) {
     const place = i + 1;
     const text = ladder
       ? (wL === 'en'
-          ? `🏆 You took place ${place} in the FaceRate giveaway! Your prize: ${prizeLabel(prize, 'en')}. ${prize.manual ? 'We will send it to you in Telegram shortly.' : 'It is already on your account.'}`
-          : `🏆 Ты занял ${place}-е место в розыгрыше FaceRate! Приз: ${prizeLabel(prize, 'ru')}. ${prize.manual ? 'Отправим его тебе в Telegram в ближайшее время.' : 'Уже начислено на аккаунт.'}`)
+          ? `🏆 You took place ${place} in the FaceRate giveaway! Your prize: ${prizeLabel(prize, 'en')}. ${prize.manual ? 'We will send it to you in Telegram shortly.' : 'It is already on your account.'}${prize.pack === 'pro' ? '\n\nHow to open it: go to facerate.ru or the bot mini app, upload a photo and run the analysis. A “Open Pro report” button appears under it, and Pro is built from that same photo.' : ''}`
+          : `🏆 Ты занял ${place}-е место в розыгрыше FaceRate! Приз: ${prizeLabel(prize, 'ru')}. ${prize.manual ? 'Отправим его тебе в Telegram в ближайшее время.' : 'Уже начислено на аккаунт.'}${prize.pack === 'pro' ? '\n\nКак открыть: зайди на facerate.ru или в мини-апп бота, загрузи фото и сделай разбор. Под ним появится кнопка «Открыть Pro-разбор» — Pro соберётся по этому же фото. Выбирай снимок анфас при хорошем свете.' : ''}`)
       : BL[wL].gwWinMsg(prize.credits);
     await tgApi(env, 'sendMessage', { chat_id: winnerId, text }).catch(() => {});
   }

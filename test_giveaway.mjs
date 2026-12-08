@@ -112,3 +112,6 @@ assert.equal(ladderLines(nft), '1 место — NFT-подарок в Telegram\
 assert.ok(/if \(prize\.manual\) \{/.test(w), 'ручной приз начисляется как анализы или пак');
 assert.ok(/function gwManualTodo/.test(w) && (w.match(/gwManualTodo\(r\)/g) || []).length >= 2, 'админ не узнает, кому отправить NFT');
 console.log('лестница с NFT и Pro: ок');
+// Выигравший Pro без покупок: бесплатный разбор должен быть полным, иначе нет кнопки «Открыть Pro».
+assert.match(w, /const isTeaser = mode === 'free' && !buyer\s*&& !\(parseInt\(await env\.RATE_LIMIT\.get\(`pro:\$\{tgid\}`\)/, 'с Pro-кредитом снова выдаётся тизер');
+console.log('Pro-приз открывается с бесплатного разбора: ок');
