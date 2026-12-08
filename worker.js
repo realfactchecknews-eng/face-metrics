@@ -194,6 +194,7 @@ export default {
     ctx.waitUntil(unameSeed(env).catch(() => {}));
     ctx.waitUntil(winbackCron(env));
     ctx.waitUntil(checkOpenRouterBalance(env));
+    ctx.waitUntil(weekPostCron(env).catch(e => console.log('week post fail', String(e))));
   },
 };
 
@@ -770,6 +771,7 @@ async function analyze(request, env) {
   // на каком бэкенде считали. См. замер 28.09.2026.
   console.log('AI ok', JSON.stringify({ model, provider: data.provider ?? null, usedBackup, stable, isTeaser, usage: data.usage ?? null }));
   await bumpColo(env, request, 0).catch(() => {});
+  if (!isMeasure && !body.compare) await pslStatBump(env, data.choices[0].message.content).catch(() => {});
 
   let text = data.choices[0].message.content;
   if (cacheKey) {
@@ -2763,6 +2765,16 @@ async function tgWebhook(request, env, ctx) {
     return new Response('ok');
   }
 
+  if (text.startsWith('/weekpost') && adminNames(env).includes(msg.from.username || '')) {
+    const why = await weekPostDraft(env);
+    if (why) await tgApi(env, 'sendMessage', { chat_id: chat, text: why });
+    return new Response('ok');
+  }
+  if (text.startsWith('/goclicks') && adminNames(env).includes(msg.from.username || '')) {
+    const id = (text.split(/\s+/)[1] || '').trim();
+    await tgApi(env, 'sendMessage', { chat_id: chat, text: id ? `Клики по ${id}: ${await env.RATE_LIMIT.get(`bc:clk:${id}`) || 0}` : 'Формат: /goclicks ID' });
+    return new Response('ok');
+  }
   if (text.startsWith('/funnel') && adminNames(env).includes(msg.from.username || '')) {
     const days = Math.min(Math.max(parseInt(text.split(/\s+/)[1], 10) || 7, 1), 90);
     await tgApi(env, 'sendMessage', { chat_id: chat, text: await funnelText(env, days) });
@@ -2859,6 +2871,11 @@ async function tgWebhook(request, env, ctx) {
 
 async function handleCallback(env, cq) {
   if ((cq.data || '').startsWith('wk:')) return await progressCallback(env, cq);
+  if (/^ch(pub|skip):/.test(cq.data || '') && (isAdminId(env, cq.from.id) || adminNames(env).includes(cq.from.username || ''))) {
+    await tgApi(env, 'answerCallbackQuery', { callback_query_id: cq.id });
+    await chDraftCallback(env, cq);
+    return new Response('ok');
+  }
   const chat = cq.message.chat.id, tgid = cq.from.id, data = cq.data || '';
   const mid = cq.message.message_id;
   const reply = (text, kb, extra) => editOrSend((m, bd) => tgApi(env, m, bd), chat, mid, text, kb, extra);
@@ -3879,6 +3896,12 @@ async function adcastTick(env) {
 // Клик по кнопке рекламы: считаем и уводим на сайт рекламодателя.
 // ponytail: счётчик read-modify-write, одновременные клики теряют единицы — для отчёта хватает.
 async function adcastClick(env, id) {
+  const link = await env.RATE_LIMIT.get(`golink:${id}`);   // посты канала из черновиков (chDraftCallback)
+  if (link) {
+    const k = `bc:clk:${id}`;
+    await env.RATE_LIMIT.put(k, String(parseInt(await env.RATE_LIMIT.get(k) || '0', 10) + 1), { expirationTtl: 365 * 864e2 });
+    return Response.redirect(link, 302);
+  }
   const job = JSON.parse(await env.RATE_LIMIT.get('bc:job') || 'null')
     || JSON.parse(await env.RATE_LIMIT.get('bc:draft') || 'null');
   if (!job || job.id !== id) return new Response('Not found', { status: 404 });
@@ -6656,6 +6679,107 @@ async function funnelText(env, days) {
     + lines.map((l) => `${l.label}: ${l.n}${visits ? ` (${Math.round(l.n / visits * 100)}%)` : ''}`).join('\n')
     + (errLine ? `\n\nОшибки по кодам: ${errLine}` : '')
     + (scanLine ? `\nСрывы скана: ${scanLine}` : '');
+}
+
+// ─── «Неделя в цифрах» (08.12.2026) ───
+// Баллы свежих разборов (не кэш, не замеры «Ведения», не дуэли) копятся по дням в pslst:{дата}.
+// По понедельникам в 10:00 МСК черновик поста уходит админам с кнопками «Опубликовать / Пропустить»:
+// без нажатия в канал ничего не уходит. /weekpost в боте — собрать черновик сейчас.
+const WEEK_CATS = { HARMONY: 'гармония', ANGULARITY: 'угловатость', DIMORPHISM: 'диморфизм', SYMMETRY: 'симметрия', EYES: 'глаза', MOUTH: 'рот', NOSE: 'нос', EARS: 'уши' };
+// Пороги — копия PSL_TIERS из app.js (сверяет test_weekpost.mjs).
+const WEEK_TIERS = [[5.3, 'Chadlite и выше'], [4.6, 'HTN'], [3.6, 'MTN'], [3.0, 'LTN'], [0, 'Sub-3 и ниже']];
+const WEEK_MIN_N = 50;   // меньше — проценты врут, пост не собираем
+const WEEK_URL = 'https://t.me/faceratepay_bot/rate?startapp=ads_week';
+const RU_MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+
+async function pslStatBump(env, text) {
+  const v = pillarsFromText(text), psl = scoreFromValues(v);
+  if (psl === null) return;
+  const key = `pslst:${new Date().toISOString().slice(0, 10)}`;
+  // ponytail: чтение-запись без блокировки, как у счётчиков воронки: параллельные разборы изредка теряют единицу, на процентах не видно.
+  const s = JSON.parse(await env.RATE_LIMIT.get(key) || '{"h":{},"lo":{},"hi":{}}');
+  s.h[psl.toFixed(1)] = (s.h[psl.toFixed(1)] || 0) + 1;
+  const ks = Object.keys(WEEK_CATS), lo = Math.min(...ks.map((k) => v[k])), hi = Math.max(...ks.map((k) => v[k]));
+  // Ничьи считаются всем участникам: «глаза — самая слабая черта (или одна из)».
+  if (lo < hi) for (const k of ks) {
+    if (v[k] === lo) s.lo[k] = (s.lo[k] || 0) + 1;
+    if (v[k] === hi) s.hi[k] = (s.hi[k] || 0) + 1;
+  }
+  await env.RATE_LIMIT.put(key, JSON.stringify(s), { expirationTtl: 90 * 864e2 });
+}
+
+// Семь полных дней до сегодняшнего (UTC). Дни без данных в подпись не попадают.
+async function weekStats(env, now = Date.now()) {
+  const dates = Array.from({ length: 7 }, (_, i) => new Date(now - (7 - i) * 864e5).toISOString().slice(0, 10));
+  const raws = await Promise.all(dates.map((d) => env.RATE_LIMIT.get(`pslst:${d}`)));
+  const s = { days: [], h: {}, lo: {}, hi: {} };
+  raws.forEach((r, i) => {
+    if (!r) return;
+    s.days.push(dates[i]);
+    const x = JSON.parse(r);
+    for (const f of ['h', 'lo', 'hi']) for (const [k, n] of Object.entries(x[f] || {})) s[f][k] = (s[f][k] || 0) + n;
+  });
+  return s;
+}
+
+function weekPostText(s) {
+  const rows = Object.entries(s.h).map(([b, n]) => [parseFloat(b), n]).sort((a, b) => b[0] - a[0]);
+  const n = rows.reduce((a, r) => a + r[1], 0);
+  if (n < WEEK_MIN_N) return null;
+  const pct = (k) => { const p = k / n * 100; return p > 0 && p < 1 ? p.toFixed(1).replace('.', ',') + '%' : Math.round(p) + '%'; };
+  const avg = rows.reduce((a, r) => a + r[0] * r[1], 0) / n;
+  const tiers = WEEK_TIERS.map(([t, label], i) => [label, rows.filter(([b]) => b >= t && (i === 0 || b < WEEK_TIERS[i - 1][0])).reduce((a, r) => a + r[1], 0)]);
+  let acc = 0, top1 = rows[0][0];
+  for (const [b, k] of rows) { acc += k; top1 = b; if (acc >= n * 0.01) break; }
+  const best = (m) => Object.entries(m).sort((a, b) => b[1] - a[1])[0];
+  const lo = best(s.lo), hi = best(s.hi);
+  const day = (d) => [+d.slice(8), RU_MONTHS[+d.slice(5, 7) - 1]];
+  const [d0, m0] = day(s.days[0]), [d1, m1] = day(s.days[s.days.length - 1]);
+  const span = m0 === m1 ? `${d0}–${d1} ${m1}` : `${d0} ${m0} – ${d1} ${m1}`;
+  return `📊 Неделя в цифрах · ${span}\n\n`
+    + `Разобрано лиц за неделю: ${n.toLocaleString('ru-RU')}. Средний балл — ${avg.toFixed(1).replace('.', ',')} из 8.\n\n`
+    + `Как распределились:\n` + tiers.map(([l, k]) => `▪️ ${l} — ${pct(k)}`).join('\n') + '\n\n'
+    + `В топ-1% недели вход начинался с ${top1.toFixed(1).replace('.', ',')}.\n\n`
+    + (lo && hi ? `Чаще всего самая слабая черта — ${WEEK_CATS[lo[0]]} (у ${pct(lo[1])}), самая сильная — ${WEEK_CATS[hi[0]]} (у ${pct(hi[1])}).\n\n` : '')
+    + 'А ты в какой строке?';
+}
+
+// Черновик админам. Возвращает текст причины, если собрать нечего.
+async function weekPostDraft(env) {
+  const text = weekPostText(await weekStats(env));
+  if (!text) return `Мало данных: нужно хотя бы ${WEEK_MIN_N} разборов за 7 дней (счёт идёт с 08.12.2026).`;
+  const id = 'wk' + crypto.randomUUID().slice(0, 6);
+  await env.RATE_LIMIT.put(`chdraft:${id}`, JSON.stringify({ text, btn: '👤 Узнать свой балл', url: WEEK_URL }), { expirationTtl: 14 * 864e2 });
+  for (const adminId of adminIds(env)) {
+    await tgApi(env, 'sendMessage', { chat_id: adminId, text: `${text}\n\n— черновик для ${CHANNEL}. Поправить: скопируй, отредактируй и опубликуй через /post.`,
+      reply_markup: { inline_keyboard: [[{ text: '✅ Опубликовать', callback_data: `chpub:${id}` }, { text: '✖️ Пропустить', callback_data: `chskip:${id}` }]] } }).catch(() => {});
+  }
+  return null;
+}
+
+async function weekPostCron(env) {
+  const d = new Date();
+  if (d.getUTCDay() !== 1 || d.getUTCHours() !== 7) return;   // понедельник, 10:00 МСК
+  const mark = `wkpost:${d.toISOString().slice(0, 10)}`;
+  if (await env.RATE_LIMIT.get(mark)) return;
+  await env.RATE_LIMIT.put(mark, '1', { expirationTtl: 8 * 864e2 });
+  await weekPostDraft(env);
+}
+
+// Кнопки под черновиком. Клик по кнопке поста считается через /go/{id} (golink:, см. adcastClick).
+async function chDraftCallback(env, cq) {
+  const [act, id] = cq.data.split(':');
+  const done = (t) => tgApi(env, 'editMessageReplyMarkup', { chat_id: cq.message.chat.id, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [[{ text: t, callback_data: 'noop' }]] } }).catch(() => {});
+  const raw = await env.RATE_LIMIT.get(`chdraft:${id}`);
+  if (!raw) return done('Черновик уже обработан');
+  await env.RATE_LIMIT.delete(`chdraft:${id}`);
+  if (act === 'chskip') return done('✖️ Пропущен');
+  const dr = JSON.parse(raw);
+  await env.RATE_LIMIT.put(`golink:${id}`, dr.url, { expirationTtl: 365 * 864e2 });
+  const r = await tgApi(env, 'sendMessage', { chat_id: CHANNEL, text: dr.text,
+    reply_markup: { inline_keyboard: [[{ text: dr.btn, url: `https://api.facerate.online/go/${id}` }]] } });
+  if (!r.ok) { await env.RATE_LIMIT.put(`chdraft:${id}`, raw, { expirationTtl: 14 * 864e2 }); return done('⚠️ Не ушло: ' + (r.description || 'ошибка')); }
+  return done(`✅ Опубликовано · клики: /goclicks ${id}`);
 }
 
 // Человекочитаемые названия категорий - для подписи совета.
