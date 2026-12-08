@@ -102,3 +102,13 @@ const land = pick(/^function gwActiveText[\s\S]*?^\}/m);
 assert.match(land, /if \(!ladder\) return b\.gwActive/, 'без лестницы текст прежний');
 assert.ok(!/b\.gwActive\(gw\.winners, gw\.credits/.test(w.replace(land, '')), 'старый текст больше нигде не зовётся напрямую');
 console.log('розыгрыш: все проверки прошли');
+
+// 08.12.2026: розыгрыш канала — 1 место NFT-подарок (вручает админ), 2 — Pro, 3-10 — по 5.
+const nft = parseLadder('nft,pro,5x8');
+assert.equal(nft.length, 10, 'мест 10');
+assert.deepEqual(nft[0], { manual: 'nft' }, 'NFT бот не выдаёт — место ручное');
+assert.deepEqual(nft[1], { pack: 'pro' }, 'второе — Pro через grantPack');
+assert.equal(ladderLines(nft), '1 место — NFT-подарок в Telegram\n2 место — Pro-разбор лица\n3-10 место — по 5 анализов');
+assert.ok(/if \(prize\.manual\) \{/.test(w), 'ручной приз начисляется как анализы или пак');
+assert.ok(/function gwManualTodo/.test(w) && (w.match(/gwManualTodo\(r\)/g) || []).length >= 2, 'админ не узнает, кому отправить NFT');
+console.log('лестница с NFT и Pro: ок');

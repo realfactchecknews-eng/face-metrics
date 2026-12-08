@@ -1139,6 +1139,10 @@ function parseLadder(spec) {
     // PDF-гайд без ведения — второй по ценности приз. Раньше его приходилось выдавать
     // руками через /testgrant, а это ровно то место, где про победителя забывают.
     if (s === 'gpdf' || s === 'pdf' || s === 'пдф') { out.push({ pack: 'gpdf' }); continue; }
+    if (s === 'pro' || s === 'про') { out.push({ pack: 'pro' }); continue; }
+    // NFT-подарок Telegram бот вручить не может — место помечено «вручную», победителя
+    // админ видит в уведомлении об итогах и отправляет подарок сам (08.12.2026).
+    if (s === 'nft' || s === 'нфт') { out.push({ manual: 'nft' }); continue; }
     const m = s.match(/^(\d+)(?:\s*[xх*]\s*(\d+))?$/);
     if (!m) return null;
     const credits = parseInt(m[1], 10);
@@ -1170,7 +1174,7 @@ function gwActiveText(gw, b, L) {
 
 function ladderLines(ladder) {
   // «по 1 анализ» — не по-русски, у диапазона нужен дательный падеж.
-  const each = (p) => p.pack
+  const each = (p) => p.pack || p.manual
     ? prizeLabel(p, 'ru')
     : `${p.credits} ${p.credits === 1 ? 'анализу' : p.credits < 5 ? 'анализа' : 'анализов'}`;
   const out = [];
@@ -1189,6 +1193,8 @@ function prizeLabel(p, L) {
   const ru = L !== 'en';
   if (p.pack === 'guide') return ru ? 'гайд + ведение на 90 дней' : 'the guide + 90-day coaching';
   if (p.pack === 'gpdf') return ru ? 'PDF-гайд' : 'the guide (PDF)';
+  if (p.pack === 'pro') return ru ? 'Pro-разбор лица' : 'a Pro face report';
+  if (p.manual === 'nft') return ru ? 'NFT-подарок в Telegram' : 'a Telegram NFT gift';
   return ru ? `${p.credits} ${p.credits === 1 ? 'анализ' : 'анализов'}` : `${p.credits} analyses`;
 }
 
@@ -1261,7 +1267,9 @@ async function runGiveawayDraw(env) {
     const winnerId = picked[i];
     const prize = ladder ? ladder[i] : { credits: gw.credits };
     const wL = await userLang(env, winnerId);
-    if (prize.pack) {
+    if (prize.manual) {
+      // Вручает админ руками — см. уведомление об итогах.
+    } else if (prize.pack) {
       // Гайд выдаём ТОЙ ЖЕ функцией, что и настоящая оплата: иначе приз и покупка
       // разъедутся (флаг, стартовые анализы, дата старта, список владельцев).
       // В translog не пишем — это приз, а не выручка.
@@ -1273,8 +1281,8 @@ async function runGiveawayDraw(env) {
     const place = i + 1;
     const text = ladder
       ? (wL === 'en'
-          ? `🏆 You took place ${place} in the FaceRate giveaway! Your prize: ${prizeLabel(prize, 'en')}. It is already on your account.`
-          : `🏆 Ты занял ${place}-е место в розыгрыше FaceRate! Приз: ${prizeLabel(prize, 'ru')}. Уже начислено на аккаунт.`)
+          ? `🏆 You took place ${place} in the FaceRate giveaway! Your prize: ${prizeLabel(prize, 'en')}. ${prize.manual ? 'We will send it to you in Telegram shortly.' : 'It is already on your account.'}`
+          : `🏆 Ты занял ${place}-е место в розыгрыше FaceRate! Приз: ${prizeLabel(prize, 'ru')}. ${prize.manual ? 'Отправим его тебе в Telegram в ближайшее время.' : 'Уже начислено на аккаунт.'}`)
       : BL[wL].gwWinMsg(prize.credits);
     await tgApi(env, 'sendMessage', { chat_id: winnerId, text }).catch(() => {});
   }
@@ -1321,7 +1329,8 @@ function giveawayResultsPost(r) {
     const partner = r.gw.note
       ? `\n\n${r.gw.note}\nЭти призы вручает ${r.gw.partner || 'партнёр'}, с победителями свяжемся в личке.`
       : '';
-    return `🏆 Итоги розыгрыша!\n\n${lines}${partner}\n\nУчастников: ${r.totalEntries}.${skipped}\nПобедителей выбрал бот случайно, подписку проверял в момент розыгрыша. ${r.gw.note ? 'Призы от бота' : 'Призы'} уже начислены.`;
+    const manual = ladder.some((p) => p.manual) ? ' NFT-подарок отправим победителю лично.' : '';
+    return `🏆 Итоги розыгрыша!\n\n${lines}${partner}\n\nУчастников: ${r.totalEntries}.${skipped}\nПобедителей выбрал бот случайно, подписку проверял в момент розыгрыша. ${r.gw.note || manual ? 'Призы от бота' : 'Призы'} уже начислены.${manual}`;
   }
   return `🏆 Итоги розыгрыша!\n\nПобедители: ${r.picked.map(who).join(', ')}\nКаждому начислено: ${r.gw.credits} бесплатных анализов.\n\nУчастников: ${r.totalEntries}.${skipped}\n\nСпасибо всем, кто участвовал — новый розыгрыш скоро!`;
 }
@@ -1355,12 +1364,17 @@ async function checkOpenRouterBalance(env) {
 
 // Вызывается раз в час из scheduled() — если срок активного розыгрыша истёк, сам разыгрывает
 // и шлёт готовый пост-отчёт всем админам (SUPPORT_ADMIN_ID) в личку, постить в канал — руками.
+// Места, которые бот не вручает (NFT-подарок): кому и что отправить руками.
+function gwManualTodo(r) {
+  const lad = Array.isArray(r.gw.ladder) ? r.gw.ladder : [];
+  return r.picked.map((id, i) => lad[i]?.manual ? `\n🎁 Вручить руками: ${i + 1} место — ${prizeLabel(lad[i], 'ru')} → ${r.names?.[i] || ''} id ${id}` : '').join('');
+}
 async function checkGiveawayDraw(env) {
   const gw = await getGiveaway(env);
   if (!gw || gw.endTs > Date.now()) return;
   const r = await runGiveawayDraw(env);
   if (!r.ok) return;
-  const notice = `⏰ Розыгрыш ${r.gw.id} завершён автоматически.\nУчастников: ${r.totalEntries}, победителей: ${r.picked.length}.${r.unsubSkipped ? ` (пропущено ${r.unsubSkipped} — отписались до розыгрыша)` : ''}${r.adminSkipped ? ` (не разыгрывались админские заявки: ${r.adminSkipped})` : ''}\n\n`
+  const notice = `⏰ Розыгрыш ${r.gw.id} завершён автоматически.${gwManualTodo(r)}\nУчастников: ${r.totalEntries}, победителей: ${r.picked.length}.${r.unsubSkipped ? ` (пропущено ${r.unsubSkipped} — отписались до розыгрыша)` : ''}${r.adminSkipped ? ` (не разыгрывались админские заявки: ${r.adminSkipped})` : ''}\n\n`
     + (r.posted ? `📣 Итоги опубликованы в ${CHANNEL}.` : `⚠️ В канал не ушло: ${r.postErr}. Текст для ручной публикации:\n\n---\n${giveawayResultsPost(r)}\n---`);
   for (const adminId of adminIds(env)) {
     await tgApi(env, 'sendMessage', { chat_id: adminId, text: notice }).catch(() => {});
@@ -2466,6 +2480,12 @@ async function tgWebhook(request, env, ctx) {
       chat_id: CHANNEL, from_chat_id: chat, message_id: src.message_id,
       reply_markup: { inline_keyboard: [[{ text: m[1].slice(0, 64), url: m[2] }]] },
     });
+    // Пост розыгрыша, свёрстанный руками (/newgiveaway … nopost): запоминаем его, чтобы итоги
+    // ушли ответом под ним, как у поста, который публикует сам бот.
+    if (r?.ok && /giveaway/.test(m[2])) {
+      const gw = await getGiveaway(env);
+      if (gw && !gw.postId) { gw.postId = r.result.message_id; await saveGiveaway(env, gw); }
+    }
     await tgApi(env, 'sendMessage', { chat_id: chat, text: r?.ok
       ? `✅ Опубликовано в ${CHANNEL} с кнопкой «${m[1]}».`
       : `⚠️ Не вышло: ${r?.description || 'неизвестная ошибка'}` });
@@ -2495,7 +2515,7 @@ async function tgWebhook(request, env, ctx) {
     if (!mOld && !ladder) {
       await tgApi(env, 'sendMessage', { chat_id: chat, text:
         'Формат:\n/newgiveaway ЛЕСТНИЦА ДНЕЙ\n\nЛестница — призы по местам через запятую:\n'
-        + '• guide — гайд с ведением\n• gpdf — PDF-гайд без ведения\n• число — столько анализов\n• 1x10 — десять мест по одному анализу\n\n'
+        + '• guide — гайд с ведением\n• gpdf — PDF-гайд без ведения\n• pro — Pro-разбор\n• nft — NFT-подарок (вручаешь сам, бот напомнит кому)\n• число — столько анализов\n• 1x10 — десять мест по одному анализу\n\n'
         + 'Например:\n/newgiveaway guide,gpdf,1x23 7\n\n'
         + 'Хвостом можно добавить:\n• @канал — подписка на канал партнёра вторым условием\n'
         + '• nopost — не публиковать пост, ты постишь свой текст сам\n\n'
@@ -2589,7 +2609,7 @@ async function tgWebhook(request, env, ctx) {
     }
     await tgApi(env, 'sendMessage', {
       chat_id: chat,
-      text: `✅ Разыграно среди ${r.totalEntries} участников, победителей: ${r.picked.length}.${r.unsubSkipped ? ` (пропущено ${r.unsubSkipped} — отписались)` : ''}\n\n`
+      text: `✅ Разыграно среди ${r.totalEntries} участников, победителей: ${r.picked.length}.${r.unsubSkipped ? ` (пропущено ${r.unsubSkipped} — отписались)` : ''}${gwManualTodo(r)}\n\n`
         + (r.posted ? `📣 Итоги опубликованы в ${CHANNEL}.` : `⚠️ В канал не ушло: ${r.postErr}. Текст для ручной публикации:\n\n---\n${giveawayResultsPost(r)}\n---`),
     });
     return new Response('ok');
