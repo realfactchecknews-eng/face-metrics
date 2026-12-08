@@ -2770,6 +2770,10 @@ async function tgWebhook(request, env, ctx) {
     if (why) await tgApi(env, 'sendMessage', { chat_id: chat, text: why });
     return new Response('ok');
   }
+  if (/^\/chdraft\s+(poll|term)\b/.test(text) && adminNames(env).includes(msg.from.username || '')) {
+    await chBankDraft(env, text.split(/\s+/)[1]);
+    return new Response('ok');
+  }
   if (text.startsWith('/goclicks') && adminNames(env).includes(msg.from.username || '')) {
     const id = (text.split(/\s+/)[1] || '').trim();
     await tgApi(env, 'sendMessage', { chat_id: chat, text: id ? `Клики по ${id}: ${await env.RATE_LIMIT.get(`bc:clk:${id}`) || 0}` : 'Формат: /goclicks ID' });
@@ -6681,6 +6685,44 @@ async function funnelText(env, days) {
     + (scanLine ? `\nСрывы скана: ${scanLine}` : '');
 }
 
+// ─── Банки рубрик канала (08.12.2026) ───
+// Опросы: q ≤ 300 знаков, варианты ≤ 100. Помеченные «ответ в понедельник» сверяются с постом
+// «Неделя в цифрах» — люди голосуют, потом видят настоящие цифры. Без хардмакса и операций:
+// в канале много подростков.
+const CH_POLLS = [
+  { q: 'Как думаешь, какая черта чаще всего оказывается самой слабой в разборах FaceRate? Ответ — в понедельник в «Неделе в цифрах».', o: ['Глаза', 'Нос', 'Рот', 'Уши', 'Симметрия', 'Угловатость (челюсть, скулы)', 'Гармония пропорций'] },
+  { q: 'Что сильнее всего решает в мужской внешности?', o: ['Челюсть', 'Глаза', 'Кожа', 'Волосы и стрижка', 'Рост и фигура'] },
+  { q: 'Какой средний балл у тех, кто проверялся на этой неделе? Ответ — в понедельник.', o: ['Ниже 3', '3–3,5', '3,5–4', '4–4,5', 'Выше 4,5'] },
+  { q: 'Мьюинг: твой опыт?', o: ['Делаю сейчас', 'Пробовал, бросил', 'Не пробовал', 'Считаю, что не работает'] },
+  { q: 'Что из софтмакса ты уже делаешь?', o: ['Уход за кожей', 'Спорт и вес', 'Стрижка под форму лица', 'Слежу за сном', 'Ничего пока'], multi: true },
+  { q: 'Сколько процентов проверившихся, по-твоему, попадает в Chadlite и выше? Ответ — в понедельник.', o: ['Меньше 1%', '1–3%', '3–10%', 'Больше 10%'] },
+  { q: 'Что важнее всего для хорошего фото на аву?', o: ['Свет', 'Ракурс', 'Выражение лица', 'Стрижка', 'Фон'] },
+  { q: 'Свой балл в FaceRate ты…', o: ['Ожидал выше', 'Примерно так и думал', 'Ожидал ниже', 'Ещё не проверял'] },
+  { q: 'Hunter eyes или prey eyes — что смотрится лучше?', o: ['Hunter eyes', 'Prey eyes', 'Зависит от всего лица'] },
+  { q: 'Что сильнее всего портит внешность?', o: ['Проблемная кожа', 'Лишний вес', 'Сутулость', 'Неудачная стрижка', 'Зубы'] },
+  { q: 'Кто честнее оценит внешность?', o: ['ИИ', 'Друзья', 'Незнакомые люди', 'Зеркало'] },
+  { q: 'Как часто ты проверяешь, как выглядишь со стороны?', o: ['Каждую неделю', 'Раз в месяц', 'Проверил один раз', 'Никогда'] },
+  { q: 'Борода или щетина на твоём лице…', o: ['Делает лучше', 'Делает хуже', 'Не растёт', 'Не пробовал'] },
+  { q: 'Кого бы ты позвал на дуэль Who Moggs?', o: ['Друга', 'Брата или сестру', 'Свою половинку', 'Никого, страшно'] },
+  { q: 'Что ты бы улучшил первым, если бы мог?', o: ['Кожу', 'Челюсть', 'Глаза', 'Нос', 'Волосы'] },
+  { q: 'Сколько ты обычно спишь?', o: ['Меньше 6 часов', '6–7 часов', '7–8 часов', 'Больше 8 часов'] },
+];
+// Термин недели: тексты сверены с glossary.html и статьями (u — страница на facerate.ru).
+const CH_TERMS = [
+  { t: 'canthal tilt', u: 'canthal-tilt.html', d: 'Наклон линии от внутреннего угла глаза к внешнему. Положительный — внешний угол выше внутреннего, такие глаза читаются как живые и собранные. Отрицательный — внешний угол ниже, взгляд кажется уставшим. Нейтральный — линия почти горизонтальная.\n\nВ разборе FaceRate это часть оценки «Глаза».' },
+  { t: 'hunter eyes', u: 'hunter-eyes.html', d: 'Глубоко посаженные вытянутые глаза с положительным наклоном и лёгким нависанием века — «хищный», уверенный взгляд. Противоположность — prey eyes: округлые, широко раскрытые, с видимым белком под радужкой.\n\nОт чего это зависит и что можно поправить без операций — в статье.' },
+  { t: 'fWHR', u: 'fwhr.html', d: 'Facial width-to-height ratio — ширина лица по скулам, делённая на высоту средней зоны (от бровей до верхней губы). Маскулинным считают диапазон около 1,9–2,1; с ним связывают ощущение доминантности.\n\nFaceRate считает fWHR сам по 468 точкам лица — без линейки и ошибок на глаз.' },
+  { t: 'мьюинг', u: 'mewing.html', d: 'Привычка держать язык прижатым к нёбу ради «острой» челюсти. Честно: надёжных доказательств, что у взрослых это меняет форму челюсти, нет — так пишут и Клиника Кливленда, и Американская ассоциация ортодонтов. Кости взрослого уже сформированы.\n\nЧто реально меняет линию челюсти — в статье.' },
+  { t: 'mogging', u: 'mogging.html', d: '«Моггнуть» — выглядеть заметно лучше человека рядом, «перебить» его внешностью. Слово с луксмакс-форумов, сейчас его используют все.\n\nЧестно сравнить двух людей можно только на одинаковых фото и по одной методике — так работает дуэль Who Moggs в FaceRate. Только со взрослыми и с согласия второго.' },
+  { t: 'PSL-шкала', u: 'psl-shkala.html', d: 'Шкала оценки внешности от 0 до 8, где 4 — середина. Балл складывается из гармонии, угловатости, диморфизма и отдельных черт: сильные глаза могут вытянуть средний джоулайн, и наоборот.\n\nЭто ориентир, а не приговор: полезен разбор по чертам, а не одна цифра.' },
+  { t: 'gonial angle', u: 'glossary.html#jaw', d: 'Угол нижней челюсти в её углу (точка gonion). Идеалом считают около 120–125°. Слишком тупой угол делает лицо «мягким», слишком острый — резким.\n\nЛучше всего виден в профиль: если добавить в FaceRate второе фото сбоку, челюсть оценивается точнее.' },
+  { t: 'софтмакс и хардмакс', u: 'looksmaxxing.html', d: 'Софтмакс — всё, что меняет внешность без вмешательства: кожа, стрижка, вес, сон, осанка, умение фотографироваться. Хардмакс — процедуры и операции.\n\nПочти всем стоит начинать с софтмакса: он безопасен, дёшев и даёт больше, чем кажется.' },
+  { t: 'maxilla', u: 'glossary.html#midface', d: 'Верхняя челюсть — основа средней зоны лица. Выдвинутая вперёд (forward grown) поддерживает глаза, скулы и нос. Утопленная (recessed) делает середину лица плоской.\n\nНадёжно оценивается только в профиль — с одним фото анфас FaceRate честно пишет, что оценка приблизительная.' },
+  { t: 'scleral show', u: 'glossary.html#eyes', d: 'Видимый белок глаза под или над радужкой. Нижний scleral show часто старит взгляд и читается как «prey eyes».\n\nНа фото его усиливает камера снизу и широко раскрытые глаза — лёгкий прищур убирает.' },
+  { t: 'submental angle', u: 'glossary.html#jaw', d: 'Угол между шеей и подбородком. Чёткий острый угол даёт выраженную линию челюсти, тупой (двойной подбородок, лишний жир) её смазывает.\n\nНа фото помогает простое: шея вперёд, подбородок чуть вниз.' },
+  { t: 'IPD', u: 'glossary.html#eyes', d: 'Interpupillary distance — расстояние между зрачками. Влияет на гармонию лица: средне-широкая постановка глаз обычно выигрывает у узкой.\n\nЭто кость, её не изменить — просто одна из деталей, из которых складывается гармония.' },
+];
+
 // ─── «Неделя в цифрах» (08.12.2026) ───
 // Баллы свежих разборов (не кэш, не замеры «Ведения», не дуэли) копятся по дням в pslst:{дата}.
 // По понедельникам в 10:00 МСК черновик поста уходит админам с кнопками «Опубликовать / Пропустить»:
@@ -6744,26 +6786,48 @@ function weekPostText(s) {
     + 'А ты в какой строке?';
 }
 
-// Черновик админам. Возвращает текст причины, если собрать нечего.
+// Черновик в личку админам с кнопками. dr: { text, btn?, url? } или { poll: { q, o, multi? } }.
+async function chSendDraft(env, dr) {
+  const id = 'ch' + crypto.randomUUID().slice(0, 6);
+  await env.RATE_LIMIT.put(`chdraft:${id}`, JSON.stringify(dr), { expirationTtl: 14 * 864e2 });
+  const body = dr.poll
+    ? `🗳 Опрос${dr.poll.multi ? ' (можно несколько ответов)' : ''}:\n\n${dr.poll.q}\n${dr.poll.o.map((x) => '• ' + x).join('\n')}`
+    : dr.text + (dr.url ? `\n\n[кнопка «${dr.btn}» → ${dr.url}]` : '');
+  for (const adminId of adminIds(env)) {
+    await tgApi(env, 'sendMessage', { chat_id: adminId, text: `${body}\n\n— черновик для ${CHANNEL}. Поправить: скопируй, отредактируй и опубликуй через /post.`,
+      disable_web_page_preview: true,
+      reply_markup: { inline_keyboard: [[{ text: '✅ Опубликовать', callback_data: `chpub:${id}` }, { text: '✖️ Пропустить', callback_data: `chskip:${id}` }]] } }).catch(() => {});
+  }
+}
+
+// «Неделя в цифрах». Возвращает текст причины, если собрать нечего.
 async function weekPostDraft(env) {
   const text = weekPostText(await weekStats(env));
   if (!text) return `Мало данных: нужно хотя бы ${WEEK_MIN_N} разборов за 7 дней (счёт идёт с 08.12.2026).`;
-  const id = 'wk' + crypto.randomUUID().slice(0, 6);
-  await env.RATE_LIMIT.put(`chdraft:${id}`, JSON.stringify({ text, btn: '👤 Узнать свой балл', url: WEEK_URL }), { expirationTtl: 14 * 864e2 });
-  for (const adminId of adminIds(env)) {
-    await tgApi(env, 'sendMessage', { chat_id: adminId, text: `${text}\n\n— черновик для ${CHANNEL}. Поправить: скопируй, отредактируй и опубликуй через /post.`,
-      reply_markup: { inline_keyboard: [[{ text: '✅ Опубликовать', callback_data: `chpub:${id}` }, { text: '✖️ Пропустить', callback_data: `chskip:${id}` }]] } }).catch(() => {});
-  }
+  await chSendDraft(env, { text, btn: '👤 Узнать свой балл', url: WEEK_URL });
   return null;
 }
 
+// Опросы и «термин недели» — по кругу из банков ниже, позиция в chbank:{вид}.
+// Пропущенный черновик тоже сдвигает позицию: не понравился — следующий раз будет другой.
+async function chBankDraft(env, kind) {
+  const bank = kind === 'poll' ? CH_POLLS : CH_TERMS;
+  const i = parseInt(await env.RATE_LIMIT.get(`chbank:${kind}`) || '0', 10) % bank.length;
+  await env.RATE_LIMIT.put(`chbank:${kind}`, String(i + 1));
+  const it = bank[i];
+  await chSendDraft(env, kind === 'poll' ? { poll: it }
+    : { text: `📖 Термин недели: ${it.t}\n\n${it.d}`, btn: '📚 Читать подробнее', url: 'https://facerate.ru/' + it.u });
+}
+
+// Расписание черновиков, 10:00 МСК: пн — неделя в цифрах, вт и сб — опрос, чт — термин недели.
+const CH_PLAN = { 1: 'week', 2: 'poll', 4: 'term', 6: 'poll' };
 async function weekPostCron(env) {
-  const d = new Date();
-  if (d.getUTCDay() !== 1 || d.getUTCHours() !== 7) return;   // понедельник, 10:00 МСК
+  const d = new Date(), kind = CH_PLAN[d.getUTCDay()];
+  if (!kind || d.getUTCHours() !== 7) return;
   const mark = `wkpost:${d.toISOString().slice(0, 10)}`;
   if (await env.RATE_LIMIT.get(mark)) return;
   await env.RATE_LIMIT.put(mark, '1', { expirationTtl: 8 * 864e2 });
-  await weekPostDraft(env);
+  if (kind === 'week') await weekPostDraft(env); else await chBankDraft(env, kind);
 }
 
 // Кнопки под черновиком. Клик по кнопке поста считается через /go/{id} (golink:, см. adcastClick).
@@ -6775,11 +6839,14 @@ async function chDraftCallback(env, cq) {
   await env.RATE_LIMIT.delete(`chdraft:${id}`);
   if (act === 'chskip') return done('✖️ Пропущен');
   const dr = JSON.parse(raw);
-  await env.RATE_LIMIT.put(`golink:${id}`, dr.url, { expirationTtl: 365 * 864e2 });
-  const r = await tgApi(env, 'sendMessage', { chat_id: CHANNEL, text: dr.text,
-    reply_markup: { inline_keyboard: [[{ text: dr.btn, url: `https://api.facerate.online/go/${id}` }]] } });
+  if (dr.url) await env.RATE_LIMIT.put(`golink:${id}`, dr.url, { expirationTtl: 365 * 864e2 });
+  const r = dr.poll
+    // Опрос в канале всегда анонимный (Telegram иначе не даёт).
+    ? await tgApi(env, 'sendPoll', { chat_id: CHANNEL, question: dr.poll.q, options: dr.poll.o.map((text) => ({ text })), is_anonymous: true, allows_multiple_answers: !!dr.poll.multi })
+    : await tgApi(env, 'sendMessage', { chat_id: CHANNEL, text: dr.text, disable_web_page_preview: true,
+      ...(dr.url && { reply_markup: { inline_keyboard: [[{ text: dr.btn, url: `https://api.facerate.online/go/${id}` }]] } }) });
   if (!r.ok) { await env.RATE_LIMIT.put(`chdraft:${id}`, raw, { expirationTtl: 14 * 864e2 }); return done('⚠️ Не ушло: ' + (r.description || 'ошибка')); }
-  return done(`✅ Опубликовано · клики: /goclicks ${id}`);
+  return done(dr.url ? `✅ Опубликовано · клики: /goclicks ${id}` : '✅ Опубликовано');
 }
 
 // Человекочитаемые названия категорий - для подписи совета.

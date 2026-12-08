@@ -28,3 +28,19 @@ assert.equal(weekPostText({ days: ['2026-12-08'], h: { '4.0': 49 }, lo: {}, hi: 
 // Счётчик вызывается только для свежих обычных разборов.
 assert.ok(/if \(!isMeasure && !body\.compare\) await pslStatBump\(/.test(w), 'pslStatBump должен пропускать замеры и дуэли');
 console.log('test_weekpost ok');
+
+// Банки рубрик: лимиты Telegram на опрос и живые ссылки у терминов.
+const banks = new Function(pick(/^const CH_POLLS = \[[\s\S]*?^\];/m) + '\n' + pick(/^const CH_TERMS = \[[\s\S]*?^\];/m) + '\nreturn { CH_POLLS, CH_TERMS };')();
+for (const p of banks.CH_POLLS) {
+  assert.ok(p.q.length <= 300, 'вопрос длиннее 300: ' + p.q);
+  assert.ok(p.o.length >= 2 && p.o.length <= 10, 'вариантов 2-10: ' + p.q);
+  assert.ok(p.o.every((x) => x.length <= 100), 'вариант длиннее 100: ' + p.q);
+}
+const deploy = readFileSync(new URL('./.github/workflows/deploy.yml', import.meta.url), 'utf8');
+for (const t of banks.CH_TERMS) {
+  const [page, anchor] = t.u.split('#');
+  assert.ok(deploy.includes(page), 'страницы нет в деплое: ' + page);
+  if (anchor) assert.ok(readFileSync(new URL('./' + page, import.meta.url), 'utf8').includes(`id="${anchor}"`), 'нет якоря ' + t.u);
+  assert.ok((`📖 Термин недели: ${t.t}\n\n${t.d}`).length < 4096, 'термин длиннее сообщения');
+}
+console.log('test_weekpost banks ok', banks.CH_POLLS.length, banks.CH_TERMS.length);
