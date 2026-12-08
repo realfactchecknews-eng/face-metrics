@@ -15,7 +15,7 @@ const code = (src) => src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l
 //    она гасилась в момент показа счёта: человек ушёл думать — скидка сгорела.
 assert.ok(!/delete\(`pendingDiscount/.test(code(body('buy'))),
   '/buy снова гасит скидку при выставлении счёта, а не после оплаты');
-for (const h of ['handlePayment', 'lavaWebhook', 'cryptoWebhook']) {
+for (const h of ['handlePayment', 'lavaCredit', 'cryptoWebhook']) {
   const src = code(body(h));
   assert.ok(/delete\(`pendingDiscount/.test(src), h + ': скидка не гасится после оплаты');
   assert.ok(src.indexOf('grantPack') < src.indexOf('delete(`pendingDiscount'),
@@ -29,7 +29,7 @@ assert.ok(/if \(!pack\)/.test(crypto), 'крипта начисляет, не п
 assert.ok(crypto.indexOf('if (!pack)') < crypto.indexOf('put(seenKey'),
   'крипта помечает платёж обработанным раньше, чем убедилась в тарифе');
 assert.ok(/adminIds\(env\)/.test(crypto), 'о непризнанной оплате криптой никто не узнает');
-assert.ok(/if \(!tgid \|\| !pack\)/.test(code(body('lavaWebhook'))), 'Lava потеряла проверку тарифа');
+assert.ok(/if \(!tgid \|\| !pack\)/.test(code(body('lavaCredit'))), 'Lava потеряла проверку тарифа');
 assert.ok(/if \(!pack && !payload\.credits\) return;/.test(code(body('handlePayment'))),
   'Stars потерял проверку тарифа');
 
@@ -64,3 +64,9 @@ const cw = wsrc.slice(wsrc.indexOf('async function cryptoWebhook'), wsrc.indexOf
 assert.ok(!cw.includes('catch { /* payload сломан — игнор */ }') && cw.includes("'crypto fail'"), 'ошибка крипты снова глотается молча');
 console.log('вебхуки закрыты без секрета, крипта не молчит: ок');
 
+
+// 08.12.2026: Lava не слала вебхуки — крон сверяет оплаченные счета сам, через тот же lavaCredit.
+assert.match(wsrc, /ctx\.waitUntil\(lavaPoll\(env\)/, 'сверка Lava выпала из крона');
+assert.match(code(body('lavaPoll')), /lavaCredit\(env,/, 'сверка Lava начисляет мимо lavaCredit');
+assert.match(code(body('lavaWebhook')), /await lavaCredit\(env, upd\)/, 'вебхук Lava начисляет мимо lavaCredit');
+console.log('сверка Lava: ок');

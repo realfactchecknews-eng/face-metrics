@@ -183,7 +183,11 @@ export default {
   // Cron Trigger (см. [triggers] в wrangler.toml) — раз в час проверяет истёкшие розыгрыши.
   async scheduled(event, env, ctx) {
     // Ежеминутный крон — только рассылка (/adcast), остальное раз в час.
-    if (event.cron === ADCAST_CRON) { ctx.waitUntil(adcastTick(env)); return; }
+    if (event.cron === ADCAST_CRON) {
+      ctx.waitUntil(adcastTick(env));
+      if (new Date().getUTCMinutes() % 3 === 0) ctx.waitUntil(lavaPoll(env).catch(e => console.log('lava poll fail', String(e))));
+      return;
+    }
     ctx.waitUntil(checkGiveawayDraw(env));
     ctx.waitUntil(progressCron(env));
     ctx.waitUntil(trackCron(env));
@@ -1597,9 +1601,41 @@ async function lavaWebhook(request, env) {
   }
   let upd; try { upd = await request.json(); } catch { return new Response('ok'); }
   if (upd.eventType !== 'payment.success') return new Response('ok');
+  await lavaCredit(env, upd);
+  return new Response('ok');
+}
+
+// 08.12.2026: Lava брала деньги, но вебхуки не слала (с 07.12 ~13:40 МСК, их сбой). Страховка:
+// крон сам читает оплаченные счета из API Lava и прогоняет их через тот же lavaCredit —
+// повтор отсекает lavapaid:{contractId}, общий с вебхуком. Счета моложе 2 минут не трогаем,
+// чтобы не гоняться с живым вебхуком. LAVA_POLL_FROM — после последней ручной выдачи 08.12,
+// иначе выданное руками начислилось бы второй раз.
+const LAVA_POLL_FROM = Date.parse('2026-12-08T03:50:00Z');
+async function lavaPoll(env) {
+  if (!env.LAVA_API_KEY) return;
+  const from = new Date(Math.max(LAVA_POLL_FROM, Date.now() - 24 * 3600e3)).toISOString();
+  const r = await fetch(`https://gate.lava.top/api/v2/invoices?beginDate=${encodeURIComponent(from)}&size=100`, {
+    headers: { 'X-Api-Key': env.LAVA_API_KEY },
+  }).then(x => x.ok ? x.json() : null).catch(() => null);
+  const items = (r?.items || []).filter(i => i.status === 'COMPLETED' && Date.now() - Date.parse(i.datetime) > 120e3);
+  if (!items.length) return;
+  let catalog = null;
+  for (const it of items) {
+    if (await env.RATE_LIMIT.get(`lavapaid:${it.id}`)) continue;
+    // В списке счетов у товара только название, не id — ищем его в каталоге.
+    catalog = catalog || await lavaCatalog(env) || [];
+    const n = it.product?.name, o = it.product?.offer;
+    const prod = catalog.find(p => p.title === n || p.name === n || (p.offers || []).some(f => f.name === o));
+    console.log('lava poll', JSON.stringify({ id: it.id, email: it.buyer?.email, name: n, prod: prod?.id }));
+    await lavaCredit(env, { contractId: it.id, buyer: { email: it.buyer?.email }, product: { id: prod?.id },
+      amount: it.receipt?.amount, currency: it.receipt?.currency, viaPoll: true });
+  }
+}
+
+async function lavaCredit(env, upd) {
   try {
     const seenKey = `lavapaid:${upd.contractId}`;
-    if (await env.RATE_LIMIT.get(seenKey)) return new Response('ok');
+    if (await env.RATE_LIMIT.get(seenKey)) return;
     const m = /^tg(\d+|g[0-9a-f]{16})@/.exec(upd.buyer?.email || '');
     const tgid = m ? await payeeId(env, m[1]) : null;
     const packId = await lavaPackIdByProductId(env, upd.product?.id);
@@ -1612,6 +1648,8 @@ async function lavaWebhook(request, env) {
       console.log('lava unresolved', JSON.stringify({ contractId: upd.contractId, email: upd.buyer?.email, productId: upd.product?.id, amount: upd.amount, packId }));
       // Запоминаем сбой: если Lava пришлёт этот платёж повторно и он начислится, админ узнает,
       // что выдавать руками не нужно.
+      // Крон видит этот счёт каждые 3 минуты — тревогу шлём один раз.
+      if (upd.viaPoll && await env.RATE_LIMIT.get(`lavafail:${upd.contractId}`)) return;
       await env.RATE_LIMIT.put(`lavafail:${upd.contractId}`, '1', { expirationTtl: 7 * 86400 });
       const why = !tgid ? 'Не распознан tgid из email'
         : packId === undefined ? 'Каталог Lava не ответил — обычно Lava присылает платёж повторно и он начисляется сам. Подожди 10 минут: если начислится, я напишу «✅ начислено само». Не пришло — выдай вручную.'
@@ -1619,7 +1657,7 @@ async function lavaWebhook(request, env) {
       for (const admin of adminIds(env)) {
         await tgApi(env, 'sendMessage', { chat_id: admin, text: `\u26a0\ufe0f Оплата Lava не начислена\n\nemail: ${upd.buyer?.email || '—'}\nтовар: ${upd.product?.id || '—'}\nсумма: ${upd.amount} ${upd.currency || 'RUB'}\ncontractId: ${upd.contractId}\n\n${why}` });
       }
-      return new Response('ok');
+      return;
     }
     await env.RATE_LIMIT.put(seenKey, '1', { expirationTtl: 60 * 60 * 24 * 30 });
     // Задержка вебхука Lava. Их поле со временем платежа точно не задокументировано,
@@ -1653,7 +1691,6 @@ async function lavaWebhook(request, env) {
       await tgApi(env, 'sendMessage', { chat_id: admin, text: `\u26a0\ufe0f Оплата Lava упала посередине — проверь начисление\n\nemail: ${upd.buyer?.email || '—'}\nсумма: ${upd.amount}\ncontractId: ${upd.contractId}\nошибка: ${String(e?.message || e).slice(0, 200)}` }).catch(() => {});
     }
   }
-  return new Response('ok');
 }
 
 // ─────────────────────────── CryptoBot (Crypto Pay API) ───────────────────────────
