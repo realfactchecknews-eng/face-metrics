@@ -6595,7 +6595,7 @@ const FUNNEL_STEPS = [
   // через Telegram из варианта, gp_link — гость потом привязал Telegram. Покупки — src site:…:g1/:g0.
   // 06.12.2026: Pro-разбор. pro_seen/pro_pick — карточка на экране «Полный разбор этого фото»;
   // pro_up_seen/pro_up_pick — доплата в конце оплаченного разбора; pro_open — Pro собран и открыт.
-  ['pro_seen', 'Увидели Pro'], ['pro_pick', 'Выбрали Pro'], ['pro_up_seen', 'Увидели доплату до Pro'],
+  ['pro_seen', 'Увидели Pro'], ['pro_ex', 'Открыли пример Pro'], ['pro_pick', 'Выбрали Pro'], ['pro_up_seen', 'Увидели доплату до Pro'],
   ['pro_up_pick', 'Выбрали доплату до Pro'], ['pro_open', 'Открыли Pro-разбор'],
   ['gp_show', 'Гейт с покупкой без TG'], ['gp_pay', 'Выбрали «без Telegram»'], ['auth_ok_g', 'Вошли через TG (вариант)'],
   ['gp_link', 'Гость привязал Telegram'],

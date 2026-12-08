@@ -4428,6 +4428,13 @@ function openProPay() {
   }).catch(function () {});
 }
 
+// «Посмотреть пример Pro» под карточкой: пример на эталонной маске с текстом-образцом (FMPro.example).
+// Тексты примера только русские — английскому интерфейсу ссылку не показываем.
+function proExampleFn() {
+  if (lang() !== "ru" || !FMPro.example) return null;
+  return function () { fmStep("pro_ex"); FMPro.example(true).catch(function () {}); };
+}
+
 // После полного разбора: Pro уже куплен по пути — собираем сразу, иначе карточка доплаты в конце отчёта.
 function proAfterReport() {
   if (!window.FMPro) return;
@@ -4447,7 +4454,7 @@ function proAfterReport() {
                : now < raw ? (ru ? "Полный разбор уже оплачен — Pro за разницу." : "You already paid for the full report — Pro for the difference.") : "",
       cta: has ? (ru ? "Открыть Pro-разбор" : "Open Pro report") : "", price: now + u, was: now < raw ? raw + u : "",
       hint: has ? "" : (ru ? "доплатить и открыть" : "pay and open"),
-      onBuy: function () { fmStep("pro_up_pick"); if (has) startPro(); else showPaywall("pay", st, "pro"); } });
+      onBuy: function () { fmStep("pro_up_pick"); if (has) startPro(); else showPaywall("pay", st, "pro"); }, onExample: has ? null : proExampleFn() });
     aiReport.appendChild(_proUpCard);
     if (window.IntersectionObserver) {
       var io = new IntersectionObserver(function (e) { if (e[0].isIntersecting) { fmStep("pro_up_seen"); io.disconnect(); } }, { threshold: 0.5 });
@@ -4698,7 +4705,7 @@ function showPaywall(state, st, mode) {
       // Pro первым (best → good, замер INSEAD: +10% выручки): на его фоне 79 ₽ за разбор выглядит мелочью.
       if (pr && window.FMPro && FMPro.offer) {
         var card = FMPro.offer({ ru: lang() === "ru", price: pr.now + u, was: pr.now < rawPrice(packs.pro, m) ? rawPrice(packs.pro, m) + u : "",
-          onBuy: function () { picked(); fmStep("pro_pick"); showMethods("pro"); } });
+          onBuy: function () { picked(); fmStep("pro_pick"); showMethods("pro"); }, onExample: proExampleFn() });
         actions.appendChild(card); _proCard = card; fmStep("pro_seen");
       }
       if (one) btn(t("tzOpen") + " — " + one.was + " " + one.now + u, "pw-btn pw-btn-main", function(){ picked(); showMethods("p1"); });

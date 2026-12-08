@@ -639,6 +639,8 @@
     ".fpo ul{list-style:none;margin:0 0 18px;padding:0;display:grid;gap:8px}",
     ".fpo li{position:relative;padding-left:22px;font:14px/1.45 Manrope,sans-serif;color:#e6e0d6}",
     ".fpo li::before{content:'';position:absolute;left:3px;top:6px;width:7px;height:7px;border:1px solid var(--g);transform:rotate(45deg)}",
+    ".fpo-ex{display:block;margin:12px auto 0;background:none;border:0;padding:4px;cursor:pointer;font:13px Manrope,sans-serif;color:var(--g);text-decoration:underline;text-underline-offset:3px}",
+    ".fp-exnote{margin:0 0 8px;padding:12px 16px;border:1px solid rgba(196,164,107,.4);border-radius:12px;font:13px/1.5 Manrope,sans-serif;color:#d8cfbf;background:rgba(196,164,107,.06)}",
     ".fpo .fp-dl{width:100%;padding-right:22px}.fpo .fp-dl b s{opacity:.55;font-size:.8em;margin-right:6px}",
     ".fpw{--g:#c4a46b;position:fixed;inset:0;z-index:2100;background:#0a0a0a;color:#f0ece6;display:grid;place-items:center;text-align:center;padding:24px}",
     ".fpw-st{position:relative;width:min(360px,80vw);height:min(360px,48vh);margin:0 auto 18px}.fpw-st canvas{display:block;width:100%;height:100%}.fpw-st .fp-cl-lbls{display:none}",
@@ -1019,10 +1021,10 @@
 
     document.body.appendChild(root);
     document.documentElement.style.overflow = "hidden";
-    var mesh = cloud(meshHost, d.work || window.cleanImageCanvas, d.lm, ms, ru, chips, meshBox.querySelector(".fp-cl-st"));
+    var mesh = d.noPhoto ? null : cloud(meshHost, d.work || window.cleanImageCanvas, d.lm, ms, ru, chips, meshBox.querySelector(".fp-cl-st"));
     if (mesh) hint.textContent = ru ? "Слепок из точек твоего фото. Тяни, чтобы повернуть; двойное касание — анфас." : "A cast made of your photo's points. Drag to turn; double-tap to face front.";
     else meshBox.querySelector(".fp-cl-st").remove();
-    if (!mesh && window.mesh3dMount && window.MESH3D_EDGES) {
+    if (!mesh && window.mesh3dMount && (window.MESH3D_EDGES || d.edges)) {
       var pick = ["tilt", "eyeInter", "alarInter", "mouthIpd", "jawCheek", "midLow", "fwhr", "sym"];
       var SHORT = ru ? { tilt: "Наклон глаз", eyeInter: "Глаз / межглазье", alarInter: "Нос / межглазье", mouthIpd: "Рот / зрачки", jawCheek: "Челюсть / скулы", midLow: "Средняя / нижняя", fwhr: "FWHR", sym: "Симметрия" }
                      : { tilt: "Canthal tilt", eyeInter: "Eye / gap", alarInter: "Nose / gap", mouthIpd: "Mouth / pupils", jawCheek: "Jaw / cheeks", midLow: "Mid / lower", fwhr: "FWHR", sym: "Symmetry" };
@@ -1034,7 +1036,7 @@
         if (!lines.length) return;
         meas.push({ s: SHORT[key], c: SHORT[key], v: it.value, at: lines[0][1], lines: lines, faint: key === "sym", above: key === "sym", fmt: function () { return it.txt; } });
       });
-      mesh = window.mesh3dMount(meshHost, { lm: d.lm, matrix: d.matrix, photo: d.canvas || null, measures: meas, chips: chips });
+      mesh = window.mesh3dMount(meshHost, { lm: d.lm, matrix: d.matrix, photo: d.canvas || null, measures: meas, chips: chips, edges: d.edges });
     }
     var io = new IntersectionObserver(function (en) {
       en.forEach(function (e) {
@@ -1221,7 +1223,9 @@
     btn.querySelector("b").innerHTML = o.cta ? esc(o.cta) : (o.was ? "<s>" + esc(o.was) + "</s>" : "") + esc(o.price || "");
     btn.querySelector("small").textContent = o.hint || (ru ? "открыть Pro" : "unlock Pro");
     btn.onclick = function () { if (o.onBuy) o.onBuy(btn); };
-    b.appendChild(btn); box.appendChild(b);
+    b.appendChild(btn);
+    if (o.onExample) { var ex = el("button", "fpo-ex", ru ? "Посмотреть пример Pro →" : "See a Pro example →"); ex.type = "button"; ex.onclick = o.onExample; b.appendChild(ex); }
+    box.appendChild(b);
     var c = null;
     // Слепок запускаем, когда карточка уже в документе: у WebGL-холста должен быть размер.
     setTimeout(function () { if (box.isConnected) c = miniCloud(stage, ru); }, 30);
@@ -1271,5 +1275,55 @@
     };
   }
 
-  window.FMPro = { offer: offer, wait: wait, fromReport: fromReport, measure: measure, RANGES: R, GROUPS: GROUPS, loadFonts: loadFonts, render: render, pdf: pdf, mountWeb: mountWeb, proPrompt: proPrompt, parseProText: parseProText, PARTS: PARTS };
+  // Пример Pro до покупки (08.12.2026): эталонная маска MediaPipe (assets/demo-face.json, синтетическое
+  // усреднённое лицо) и текст-образец. Чужое фото сюда нельзя: у людей из открытых наборов нет согласия
+  // на рекламу. Найдётся доброволец с письменным согласием — подменить лицо и тексты на его настоящий Pro.
+  var EX_REPORT = "HARMONY: 5.4 -- Трети лица ровные, ширина скул и челюсти согласованы, лицо читается цельным.\n"
+    + "DIMORPHISM: 5.0 -- Черты нейтральные: надбровье и челюсть средние, без резких мужских или мягких акцентов.\n"
+    + "ANGULARITY: 4.7 -- Контуры мягкие: угол челюсти и скулы обозначены, но без чёткой графики.\n"
+    + "SKIN: 5.0\nHAIR: 5.0\n"
+    + "MOUTH: 5.2 -- Пропорция губ обычная, ширина рта в норме относительно зрачков.\n"
+    + "EYES: 4.8 -- Наклон глаз ровный, но разрез узковат относительно расстояния между глазами, брови высоко.\n"
+    + "SYMMETRY: 5.6 -- Половины лица почти совпадают.\n"
+    + "NOSE: 5.2 -- Узкое основание носа, длина чуть больше обычной.\n"
+    + "EARS: 5.0 -- Средний размер, прижаты.\n\n"
+    + "ОБЩИЙ_ВЕРДИКТ:\nРовное, сбалансированное лицо: сильнее всего пропорции и симметрия, слабее — мягкая нижняя треть и узковатый разрез глаз с высоко поставленными бровями.";
+  var EX_PRO = "ГЛАЗА_И_БРОВИ:\nНаклон глаз ровный, внешние уголки чуть выше внутренних — взгляд не выглядит уставшим. Но разрез узковат для такого расстояния между глазами, а брови стоят заметно выше обычного. Из-за этого глаза теряются на лице, а взгляд кажется удивлённым и мягким.\n\n"
+    + "НОС:\nОснование носа узкое относительно межглазья — по замерам заметно ниже обычного. Длина носа чуть больше типичной. Вместе это делает центр лица аккуратным, но слегка вытянутым.\n\n"
+    + "РОТ_И_ГУБЫ:\nПропорция верхней и нижней губы обычная, ширина рта по замерам в норме. Расстояние от носа до губы короткое относительно подбородка. Нижняя часть лица от этого выглядит собранной.\n\n"
+    + "ЧЕЛЮСТЬ_И_ПОДБОРОДОК:\nЧелюсть по ширине чуть уже скул, подбородок узкий, но занимает обычную долю нижней трети. Угол челюсти не выражен, поэтому контур лица снизу мягкий. Это главное, что тянет угловатость вниз.\n\n"
+    + "ПРОПОРЦИИ_И_СИММЕТРИЯ:\nЛицо широкое для своей высоты: fWHR около 2.1, выше обычного. Средняя и нижняя трети почти равны, длина к ширине в норме. Пропорции цельные, ни одна часть не спорит с другой.\n\n"
+    + "КОЖА_И_ВОЛОСЫ:\nНа маске нет кожи и волос — в твоём Pro здесь будет разбор тона кожи, линии роста волос и того, как причёска работает с формой лица.\n\n"
+    + "ПЛАН:\n1. Софтмакс: Опустить и уплотнить брови — не выщипывать снизу, отращивать нижний край, чтобы сократить расстояние до глаз и сделать взгляд собраннее.\n"
+    + "2. Софтмакс: Стрижка с объёмом сверху и короткими висками — вытягивает широкое лицо и уравновешивает высокий fWHR.\n"
+    + "3. Софтмакс: Щетина 3–5 мм с чёткой границей по линии челюсти — нарисует угол, которого не хватает мягкому контуру.\n"
+    + "4. Софтмакс: Снимать лицо с 1–1,5 м с зумом ×2 и камерой на уровне глаз — селфи вблизи расширяет лицо ещё сильнее.\n"
+    + "5. Софтмакс: Держать голову ровно, без выдвинутой вперёд шеи — так линия подбородка читается чётче.";
+  function example(ru) {
+    return fetch("assets/demo-face.json").then(function (r) { return r.json(); }).then(function (f) {
+      var lm = f.v.map(function (p) { return { x: 500 + p[0] * 40, y: 500 - p[1] * 40, z: -p[2] * 40 }; });
+      // У эталона 468 точек, без радужек (468-477) — достраиваем их по уголкам и векам, иначе крупные планы глаз падают.
+      [[33, 133, 159, 145], [362, 263, 386, 374]].forEach(function (q) {
+        var cx = (lm[q[0]].x + lm[q[1]].x) / 2, cy = (lm[q[2]].y + lm[q[3]].y) / 2, cz = (lm[q[0]].z + lm[q[1]].z) / 2;
+        var r = Math.abs(lm[q[1]].x - lm[q[0]].x) * 0.22;
+        [[0, 0], [r, 0], [0, -r], [-r, 0], [0, r]].forEach(function (o) { lm.push({ x: cx + o[0], y: cy + o[1], z: cz }); });
+      });
+      // «Фото» для крупных планов и зеркала симметрии — сама сетка маски, нарисованная на тёмном фоне.
+      var c = document.createElement("canvas"); c.width = c.height = 1000;
+      var g = c.getContext("2d"); g.fillStyle = "#0d0d0d"; g.fillRect(0, 0, 1000, 1000);
+      g.strokeStyle = "rgba(220,190,130,.9)"; g.lineWidth = 1.6; g.beginPath();
+      f.e.forEach(function (e) { g.moveTo(lm[e[0]].x, lm[e[0]].y); g.lineTo(lm[e[1]].x, lm[e[1]].y); });
+      g.stroke();
+      var d = fromReport(EX_REPORT, EX_PRO, measure(lm, true, null), true, c);
+      d.lm = lm; d.matrix = null; d.noPhoto = true; d.edges = f.e; d.work = c; d.date = "пример";
+      var v = mountWeb(d), inn = v.el.querySelector(".fp-in");
+      inn.insertBefore(el("p", "fp-exnote", "Это пример на эталонной маске — усреднённом синтетическом лице MediaPipe, тексты — образец. Твой Pro соберётся по твоему фото: 3D-слепок из его точек, замеры и разбор твоего лица."), inn.children[1]);
+      var h = v.el.querySelector(".fp-hint"); if (h) h.textContent = "Эталонная маска вместо фото. Тяни, чтобы повернуть.";
+      var end = v.el.querySelector(".fp-end"); if (end) end.remove();
+      // Синтетическая маска симметрична до точки — «симметричнее почти всех» было бы враньём про любое лицо.
+      var sv = v.el.querySelector(".fp-symv"); if (sv) sv.innerHTML = '<p class="fp-lead">У синтетической маски половины совпадают полностью — у живого лица так не бывает. В твоём Pro здесь будет, симметричнее какой доли лиц твоё.</p>';
+      return v;
+    });
+  }
+  window.FMPro = { example: example, offer: offer, wait: wait, fromReport: fromReport, measure: measure, RANGES: R, GROUPS: GROUPS, loadFonts: loadFonts, render: render, pdf: pdf, mountWeb: mountWeb, proPrompt: proPrompt, parseProText: parseProText, PARTS: PARTS };
 })();
