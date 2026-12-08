@@ -156,6 +156,7 @@ var I18N = {
     pwSubBtn: TG_IC + " Subscribe to the channel",
     pwSubCheck: "I subscribed — show my result",
     pwPayTitle: "Free analysis used for this week",
+    pwRepeat: "Taking them one by one? The 5-pack is {a} per report instead of {b}.",
     pwPaySub: "Pick a package — card, SBP or Telegram Stars on the next step. Or come back next week for a free one.",
     pwPaid: "I paid — show my result",
     pwChecking: "Checking…",
@@ -309,6 +310,7 @@ var I18N = {
     pwSubBtn: TG_IC + " Подписаться на канал",
     pwSubCheck: "Я подписался — показать результат",
     pwPayTitle: "Бесплатный анализ на этой неделе использован",
+    pwRepeat: "Берёшь по одному? В пятёрке анализ выходит {a} вместо {b}.",
     pwPaySub: "Выбери пакет — оплата картой, СБП или звёздами на следующем шаге. Или возвращайся на следующей неделе за бесплатным.",
     pwPaid: "Я оплатил — показать результат",
     pwChecking: "Проверяю…",
@@ -4487,7 +4489,8 @@ function proAfterReport() {
       cta: has ? (ru ? "Открыть Pro-разбор" : "Open Pro report") : "", price: now + u, was: now < raw ? raw + u : "",
       hint: has ? "" : (ru ? "доплатить и открыть" : "pay and open"),
       onBuy: function () { fmStep("pro_up_pick"); if (has) startPro(); else showPaywall("pay", st, "pro"); }, onExample: has ? null : proExampleFn() });
-    aiReport.appendChild(_proUpCard);
+    // Конец разбора, но над «Ведением» и Who Moggs: в самом низу (после кнопок «Поделиться») её не видели.
+    aiReport.insertBefore(_proUpCard, document.getElementById("potentialBox"));
     if (window.IntersectionObserver) {
       var io = new IntersectionObserver(function (e) { if (e[0].isIntersecting) { fmStep("pro_up_seen"); io.disconnect(); } }, { threshold: 0.5 });
       io.observe(_proUpCard);
@@ -4710,7 +4713,14 @@ function showPaywall(state, st, mode) {
       var guest = !!(st && st.guest);
       title.textContent = fromTz ? t("pwPickPack") : guest ? t("gpPayTitle") : t("pwPayTitle");
       sub.textContent = offerPct ? ("🔥 −" + offerPct + t("offerLine") + " " + fmtLeft(st.offerEndsAt - Date.now())) : (saleCountdownText() || (fromTz ? "" : guest ? t("gpPaySub") : t("pwPaySub")));
-      packBtn("p1"); packBtn("p5"); packBtn("h1"); packBtn("d1"); packBtn("m1"); packBtn("gpdf");
+      // Уже брал разовый на этой неделе — пятёрка первой и с ценой за анализ в подзаголовке.
+      var rep = !fromTz && st && st.singles7 > 0 && packs.p1 && packs.p5;
+      if (rep) {
+        var one1 = payPrice("p1", packs.p1, shown), one5 = Math.round(payPrice("p5", packs.p5, shown) / 5), u0 = unitOf(shown);
+        if (one5 < one1) sub.textContent = t("pwRepeat").replace("{a}", one5 + u0).replace("{b}", one1 + u0);
+        packBtn("p5"); packBtn("p1");
+      } else { packBtn("p1"); packBtn("p5"); }
+      packBtn("h1"); packBtn("d1"); packBtn("m1"); packBtn("gpdf");
       paidBtn();
     }
     // Экран «Полный разбор этого фото» (21.11.2026): человек нажал «Открыть полный разбор»,

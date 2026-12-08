@@ -1026,6 +1026,9 @@ async function statusFor(env, user, token, fresh) {
     proLeft: parseInt(await env.RATE_LIMIT.get(`pro:${user.id}`) || '0', 10),
     proPct: await buyerDiscountPct(env, user.id, 'pro'),
     proUp: !!(await env.RATE_LIMIT.get(`proup:${user.id}`)),
+    // Разовых анализов за неделю: тем, кто берёт по одному, сайт ставит пятёрку первой
+    // (07.12 человек купил пять разовых за 20 минут и отдал 331 ₽ вместо 119-149).
+    singles7: (await getList(env, `orders:${user.id}`)).filter((o) => o.pack === 'p1' && Date.now() - o.ts < WEEK_MS).length,
   };
 }
 
