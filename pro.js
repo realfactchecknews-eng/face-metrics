@@ -1204,9 +1204,10 @@
   }
 
   // Слепок из точек фото для карточки и ожидания. Нет WebGL или точек — тусклое фото, чтобы карточка не была пустой.
-  function miniCloud(host, ru) {
-    var lm = window._fmLandmarks, work = window.cleanImageCanvas, c = null;
-    try { if (lm) c = cloud(host, work, lm, measure(lm, ru, window._fmPoseMatrix), ru, el("div"), null); } catch (e) { c = null; }
+  // src — {work, lm, matrix} снимка, который ушёл в разбор (app.js proSource). Без него — последний скан на странице.
+  function miniCloud(host, ru, src) {
+    var lm = src ? src.lm : window._fmLandmarks, work = src ? src.work : window.cleanImageCanvas, c = null;
+    try { if (lm) c = cloud(host, work, lm, measure(lm, ru, src ? src.matrix : window._fmPoseMatrix), ru, el("div"), null); } catch (e) { c = null; }
     if (!c && work && work.toDataURL) { var im = el("img"); im.alt = ""; im.src = work.toDataURL("image/jpeg", 0.7); host.appendChild(im); }
     return c;
   }
@@ -1232,12 +1233,12 @@
     box.appendChild(b);
     var c = null;
     // Слепок запускаем, когда карточка уже в документе: у WebGL-холста должен быть размер.
-    setTimeout(function () { if (box.isConnected) c = miniCloud(stage, ru); }, 30);
+    setTimeout(function () { if (box.isConnected) c = miniCloud(stage, ru, o.src); }, 30);
     box.stop = function () { if (c) c.stop(); };
     return box;
   }
   // Экран ожидания на 15-25 с, пока модель пишет текст. fail() — показать ошибку с кнопкой «Закрыть».
-  function wait(ru) {
+  function wait(ru, src) {
     ensureCss(); loadFonts();
     var w = el("div", "fpw"), inner = el("div"), st = el("div", "fpw-st");
     inner.appendChild(st);
@@ -1246,7 +1247,7 @@
     inner.appendChild(p);
     var bar = el("div", "fpw-bar", "<i></i>"); inner.appendChild(bar);
     w.appendChild(inner); document.body.appendChild(w);
-    var c = miniCloud(st, ru);
+    var c = miniCloud(st, ru, src);
     requestAnimationFrame(function () { requestAnimationFrame(function () { bar.firstChild.style.width = "92%"; }); });
     function close() { if (c) c.stop(); w.remove(); }
     return {

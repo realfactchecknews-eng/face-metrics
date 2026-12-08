@@ -4403,12 +4403,41 @@ var _proCard = null, _proUpCard = null;
 var PRO_AFTER_KEY = "fm-pro-after";   // ушли на оплату со страницы — после возврата Pro соберётся сам
 function setProWanted(v) { _proWanted = v; _proAfter = v && _pwMode === "teaser"; }
 
+// Фото, точки и поза для Pro — строго того снимка, что ушёл в разбор (_lastReport.images[0]).
+// 08.12.2026: Pro брал «последний скан на странице» (cleanImageCanvas, _fmLandmarks), а разбор мог быть
+// по другому снимку (фото после входа/оплаты из fm-resume-photos) — текст про одного человека, фото и
+// замеры от другого. Совпадает с последним сканом — берём его в полном разрешении, иначе считаем точки заново.
+function proSource() {
+  var r = _lastReport;
+  if (!r || !r.images || !r.images[0]) return Promise.resolve(null);
+  if (r.src) return Promise.resolve(r.src);
+  if (cleanImageCanvas && window._fmLandmarks && oneToBase64(cleanImageCanvas) === r.images[0])
+    return Promise.resolve(r.src = { work: cleanImageCanvas, lm: window._fmLandmarks, matrix: window._fmPoseMatrix });
+  return new Promise(function (ok) {
+    var im = new Image(); im.onload = function () { ok(im); }; im.onerror = function () { ok(null); };
+    im.src = "data:image/jpeg;base64," + r.images[0];
+  }).then(function (im) {
+    if (!im) return null;
+    var c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight;
+    c.getContext("2d").drawImage(im, 0, 0);
+    return initFaceLandmarker().then(function (fl) {
+      var res = fl.detect(c), mats = res.facialTransformationMatrixes;
+      if (!res.faceLandmarks || !res.faceLandmarks.length) return null;
+      var w = c.width, h = c.height;
+      return (r.src = { work: c, lm: res.faceLandmarks[0].map(function (p) { return { x: p.x * w, y: p.y * h, z: p.z * w }; }),
+                        matrix: mats && mats[0] ? mats[0].data : null });
+    });
+  }).catch(function () { return null; });
+}
+
 async function startPro() {
-  if (!_lastReport || !window.FMPro || !window._fmLandmarks) return;
-  var ru = lang() === "ru", acc = getAccount(), w = FMPro.wait(ru);
+  if (!_lastReport || !window.FMPro) return;
+  var rep = _lastReport, src = await proSource();
+  if (!src) return;
+  var ru = lang() === "ru", acc = getAccount(), w = FMPro.wait(ru, src);
   try {
-    var ms = FMPro.measure(window._fmLandmarks, ru, window._fmPoseMatrix);
-    var res = await fetchAiOnce(JSON.stringify({ prompt: FMPro.proPrompt(_lastReport.text, ms, ru), images: _lastReport.images,
+    var ms = FMPro.measure(src.lm, ru, src.matrix);
+    var res = await fetchAiOnce(JSON.stringify({ prompt: FMPro.proPrompt(rep.text, ms, ru), images: rep.images,
       token: acc ? acc.token : null, lang: lang(), stable: STABLE_SCORE, pro: true }));
     var d = await res.json();
     if (d.error === "pay") { w.close(); openProPay(); return; }
@@ -4416,7 +4445,9 @@ async function startPro() {
     w.close();
     fmStep("pro_open");
     if (_proUpCard) { _proUpCard.stop(); _proUpCard.remove(); _proUpCard = null; }
-    FMPro.mountWeb(FMPro.fromReport(_lastReport.text, d.text, ms, ru, cleanImageCanvas));
+    var pd = FMPro.fromReport(rep.text, d.text, ms, ru, src.work);
+    pd.lm = src.lm; pd.matrix = src.matrix; pd.work = src.work;
+    FMPro.mountWeb(pd);
     refreshAccount();
   } catch (e) { w.fail(t("proFail")); }
 }
@@ -4442,13 +4473,14 @@ function proAfterReport() {
   try { flag = +localStorage.getItem(PRO_AFTER_KEY) || 0; localStorage.removeItem(PRO_AFTER_KEY); } catch (e) {}
   if (_proAfter || Date.now() - flag < RESUME_MAX_MS) { _proAfter = false; startPro(); return; }
   var rep = _lastReport;
-  fetchStatus(true).then(function (st) {
+  Promise.all([fetchStatus(true), proSource()]).then(function (got) {
+    var st = got[0], src = got[1];
     if (st.error || rep !== _lastReport || !st.packs || !st.packs.pro) return;
     var ru = lang() === "ru", p = st.packs.pro, ms = st.methods || [];
     var m = ms.indexOf("rub") >= 0 || ms.indexOf("sbp") >= 0 ? "rub" : "stars", u = m === "stars" ? "⭐" : "₽";
     var raw = m === "stars" ? p.stars : (p.lavaRub || p.rub), now = offerPrice(raw, st.proPct || 0, m), has = st.proLeft > 0;
     if (_proUpCard) { _proUpCard.stop(); _proUpCard.remove(); }
-    _proUpCard = FMPro.offer({ ru: ru,
+    _proUpCard = FMPro.offer({ ru: ru, src: src,
       title: ru ? "Pro-разбор этого фото" : "Pro report for this photo",
       sub: has ? (ru ? "Pro уже оплачен — соберётся по этому снимку." : "Pro is already paid — it will be built from this photo.")
                : now < raw ? (ru ? "Полный разбор уже оплачен — Pro за разницу." : "You already paid for the full report — Pro for the difference.") : "",
