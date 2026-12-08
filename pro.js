@@ -1139,9 +1139,13 @@
     document.addEventListener("visibilitychange", wake);
     // Маска человека: без неё стена за спиной слипается с головой. Не вышла — слепок без причёски, как раньше.
     var seg = window._fmSeg && window._fmSeg.src === work ? Promise.resolve() : (window.segPerson ? window.segPerson(work).then(function (m) { if (m) window._fmSeg = m; }) : Promise.resolve());
-    seg.then(function () {
+    // 08.12.2026: на медленной сети модель маски (selfie_segmenter) грузилась бесконечно, и карточка Pro
+    // стояла чёрной. Ждём маску не дольше 5 с — без неё слепок просто без причёски. Сцена не собралась —
+    // вместо чёрного холста тусклое фото.
+    var fallback = function () { cv.remove(); labels.remove(); var im = el("img"); im.alt = ""; try { im.src = work.toDataURL("image/jpeg", 0.7); host.appendChild(im); } catch (e) {} };
+    Promise.race([seg.catch(function () {}), new Promise(function (r) { setTimeout(r, 5000); })]).then(function () {
       if (!alive) return;
-      try { S = L.buildScene(work, lm); } catch (e) { console.warn("pro cloud", e); return; }
+      try { S = L.buildScene(work, lm); } catch (e) { console.warn("pro cloud", e); fallback(); return; }
       upload(); T0 = performance.now(); wake();
     });
     return { stop: function () { alive = false; cancelAnimationFrame(raf); if (io) io.disconnect(); document.removeEventListener("visibilitychange", wake); } };
