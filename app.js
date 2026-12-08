@@ -68,6 +68,9 @@ var I18N = {
     menuTitle: "Menu",
     tHistory: "Score history", tHistorySub: "Your past results",
     tProgress: "Coaching", tProgressSub: "Progress checks and plan",
+    tPro: "Pro reports", tProSub: "Saved on this device", proOpenSaved: "Open",
+    proEmpty: "No Pro reports yet. Once you open one, it is saved here so you can come back to it.",
+    proLocal: "Pro reports are stored only in this browser. Clearing site data or switching devices removes them, so download the PDF if you want to keep one.",
     tGlossary: "Looksmax glossary", tGlossarySub: "Terms explained simply",
     tArticles: "Terms & articles", tArticlesSub: "PSL, fWHR, canthal tilt",
     tHow: "How it works", tHowSub: "Geometry + AI",
@@ -223,6 +226,9 @@ var I18N = {
     menuTitle: "Меню",
     tHistory: "История оценок", tHistorySub: "Прошлые результаты",
     tProgress: "Ведение", tProgressSub: "Замеры прогресса и план",
+    tPro: "Pro-разборы", tProSub: "Сохранены на этом устройстве", proOpenSaved: "Открыть",
+    proEmpty: "Pro-разборов пока нет. Когда откроешь Pro, он сохранится здесь, и к нему можно будет вернуться.",
+    proLocal: "Pro-разборы хранятся только в этом браузере. Если очистить данные сайта или зайти с другого устройства, их здесь не будет — чтобы сохранить надолго, скачай PDF.",
     tGlossary: "Луксмакс-словарь", tGlossarySub: "Термины простыми словами",
     tArticles: "Термины и статьи", tArticlesSub: "PSL, fWHR, canthal tilt",
     tHow: "Как это работает", tHowSub: "Геометрия + AI",
@@ -387,6 +393,7 @@ function applyLang() {
     [".menu-tile[data-view='glossary'] .mt-tx b", "tGlossary"], [".menu-tile[data-view='glossary'] .mt-tx i", "tGlossarySub"],
     [".menu-tile[data-view='articles'] .mt-tx b", "tArticles"], [".menu-tile[data-view='articles'] .mt-tx i", "tArticlesSub"],
     [".menu-tile[data-view='how'] .mt-tx b", "tHow"], [".menu-tile[data-view='how'] .mt-tx i", "tHowSub"],
+    [".menu-tile[data-view='pro'] .mt-tx b", "tPro"], [".menu-tile[data-view='pro'] .mt-tx i", "tProSub"],
     [".menu-tile[data-view='feedback'] .mt-tx b", "tFeedback"], [".menu-tile[data-view='feedback'] .mt-tx i", "tFeedbackSub"],
     ["#menuGoBtn span:first-child", "goAnalysis"],
     ["#menuCompareBtn span:first-child", "tCompare"],
@@ -3692,7 +3699,22 @@ function roundRect(c2, x, y, w, h, r) {
     articles: { titleKey: "tArticles", render: renderArticles },
     how: { titleKey: "tHow", render: renderHow },
     progress: { titleKey: "tProgress", render: renderProgress },
+    pro: { titleKey: "tPro", render: renderProList },
   };
+
+  function renderProList(box) {
+    var list = proSaved();
+    if (!list.length) { box.innerHTML = "<p class='dm-empty'>" + t("proEmpty") + "</p>"; return; }
+    var wrap = document.createElement("div"); wrap.className = "hist-list";
+    list.forEach(function (e) {
+      var row = document.createElement("button"); row.type = "button"; row.className = "hist-row pro-row";
+      row.innerHTML = "<img src='" + e.photo + "' alt=''><span class='pro-row-d'>" + esc(e.date) + "</span><span class='pro-row-go'>" + t("proOpenSaved") + " →</span>";
+      row.addEventListener("click", function () { if (window.FMPro) proOpenSaved(e); });
+      wrap.appendChild(row);
+    });
+    box.appendChild(wrap);
+    var n = document.createElement("p"); n.className = "dm-sub"; n.textContent = t("proLocal"); box.appendChild(n);
+  }
 
   // Раздел «Ведение» живёт скрытым в конце index.html и переезжает сюда целиком,
   // чтобы не дублировать разметку и не терять состояние между открытиями.
@@ -4450,8 +4472,44 @@ async function startPro() {
     var pd = FMPro.fromReport(rep.text, d.text, ms, ru, src.work);
     pd.lm = src.lm; pd.matrix = src.matrix; pd.work = src.work;
     FMPro.mountWeb(pd);
+    proSave(rep, d.text, src, ru, pd.date);
     refreshAccount();
   } catch (e) { w.fail(t("proFail")); }
+}
+
+// Pro-разборы хранятся только в этом браузере (fm-pro), вкладка меню «Pro-разборы»: после
+// закрытия к Pro было не вернуться. Фото ужато до 900 px, точки пересчитаны под него.
+var PRO_SAVE_KEY = "fm-pro", PRO_SAVE_MAX = 6;
+function proSaved() { try { return JSON.parse(localStorage.getItem(PRO_SAVE_KEY) || "[]"); } catch (e) { return []; } }
+function proSave(rep, proText, src, ru, date) {
+  try {
+    var w = src.work, k = Math.min(1, 900 / Math.max(w.width, w.height)), c = document.createElement("canvas");
+    c.width = Math.round(w.width * k); c.height = Math.round(w.height * k);
+    c.getContext("2d").drawImage(w, 0, 0, c.width, c.height);
+    var e = { t: Date.now(), date: date, ru: ru, rep: rep.text, pro: proText, photo: c.toDataURL("image/jpeg", 0.85),
+      matrix: src.matrix ? Array.from(src.matrix) : null,
+      lm: src.lm.map(function (q) { return [Math.round(q.x * k * 10) / 10, Math.round(q.y * k * 10) / 10, Math.round(q.z * k * 10) / 10]; }) };
+    var list = proSaved().filter(function (x) { return x.rep !== e.rep; });
+    list.unshift(e); list = list.slice(0, PRO_SAVE_MAX);
+    // Место кончилось — выкидываем самые старые, пока не влезет.
+    while (list.length) { try { localStorage.setItem(PRO_SAVE_KEY, JSON.stringify(list)); return; } catch (er) { list.pop(); } }
+  } catch (er) { console.error(er); }
+}
+function proOpenSaved(e) {
+  // Слепку нужны рёбра сетки и MediaPipe (window._fmFL). После перезагрузки страницы их нет —
+  // запускаем загрузку и ждём только их (до 8 с), а не саму модель лица на 15 МБ.
+  initFaceLandmarker().catch(function () {});
+  var img = new Image(), t0 = Date.now();
+  img.onload = function go() {
+    if (!window._fmFL && Date.now() - t0 < 8000) { setTimeout(go, 150); return; }
+    var c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+    c.getContext("2d").drawImage(img, 0, 0);
+    var lm = e.lm.map(function (q) { return { x: q[0], y: q[1], z: q[2] }; });
+    var pd = FMPro.fromReport(e.rep, e.pro, FMPro.measure(lm, e.ru, e.matrix), e.ru, c);
+    pd.lm = lm; pd.matrix = e.matrix; pd.work = c; pd.date = e.date;
+    FMPro.mountWeb(pd);
+  };
+  img.src = e.photo;
 }
 
 function openProPay() {
