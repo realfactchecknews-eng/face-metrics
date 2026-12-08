@@ -2476,10 +2476,20 @@ async function tgWebhook(request, env, ctx) {
         + `Например:\n/post 🏆 Участвовать | https://t.me/${env.BOT_USERNAME || 'faceratepay_bot'}/giveaway` });
       return new Response('ok');
     }
-    const r = await tgApi(env, 'copyMessage', {
-      chat_id: CHANNEL, from_chat_id: chat, message_id: src.message_id,
-      reply_markup: { inline_keyboard: [[{ text: m[1].slice(0, 64), url: m[2] }]] },
-    });
+    const kb = { inline_keyboard: [[{ text: m[1].slice(0, 64), url: m[2] }]] };
+    // Превью ссылки (например, карточка NFT-подарка), поднятое над текстом: copyMessage не
+    // обещает сохранить его настройки, поэтому текстовый пост пересобираем sendMessage с теми же
+    // форматированием и link_preview_options. Премиум-эмодзи бот всё равно отправить не может —
+    // остаётся обычный эмодзи-заменитель (08.12.2026).
+    const r = src.text && src.link_preview_options
+      ? await tgApi(env, 'sendMessage', {
+          chat_id: CHANNEL, text: src.text, reply_markup: kb,
+          entities: (src.entities || []).filter((e) => e.type !== 'custom_emoji'),
+          link_preview_options: src.link_preview_options,
+        })
+      : await tgApi(env, 'copyMessage', {
+          chat_id: CHANNEL, from_chat_id: chat, message_id: src.message_id, reply_markup: kb,
+        });
     // Пост розыгрыша, свёрстанный руками (/newgiveaway … nopost): запоминаем его, чтобы итоги
     // ушли ответом под ним, как у поста, который публикует сам бот.
     if (r?.ok && /giveaway/.test(m[2])) {
