@@ -240,10 +240,13 @@ function explainAiError(status, lastErr, L) {
   const ru = L !== 'en';
   const has = (...w) => w.some((x) => e.includes(x));
   // Порядок важен: сначала то, что человек может исправить сам.
+  // 08.12.2026: счётчик aicolo показал, что 403 «security policy» получают ТОЛЬКО посетители из RU
+  // (ARN RU 0 из 11, HEL RU 0 из 4; с той же точки ARN из KZ/FI/SE — все удачные). Раньше текст
+  // винил фото («несовершеннолетние, откровенные кадры») — человек менял фото, и снова отказ.
   if (isGatewayBlock(e)) {
     return { code: 'E-POL', text: ru
-      ? 'Сервис ИИ отклонил это фото по правилам безопасности. Так бывает с фото несовершеннолетних и откровенными кадрами. Анализ не списан — пришлите другое фото: взрослое лицо крупно, в одежде, без посторонних.'
-      : 'The AI service rejected this photo under its safety rules. This happens with photos of minors and revealing shots. Nothing was charged — send another photo: an adult face close up, clothed, nobody else in frame.' };
+      ? 'Сервис ИИ сейчас не принимает запросы из России. Включи VPN и нажми «Повторить» — с другим регионом анализ проходит. Анализ не списан.'
+      : 'The AI service is not accepting requests from your region right now (this happens from Russia). Turn on a VPN and tap Retry. Nothing was charged.' };
   }
   if (isModerationError(e)) {
     return { code: 'E-MOD', text: ru
