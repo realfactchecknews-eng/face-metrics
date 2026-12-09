@@ -1,0 +1,32 @@
+name: KV backup
+
+# Ежедневный бэкап KV (кредиты, покупки, журнал платежей, рефералка, адресаты рассылок).
+# Репо публичный: файл шифруется паролем KV_BACKUP_PASS (копия в локальном .env) и лежит
+# артефактом 30 дней. Восстановление — README «Бэкап KV».
+on:
+  schedule:
+    - cron: '30 0 * * *'   # 03:30 МСК
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Dump and encrypt
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: 61c9a32c26ea67b8457a73c9e71b752e
+          KV_BACKUP_PASS: ${{ secrets.KV_BACKUP_PASS }}
+        run: |
+          set -o pipefail
+          node kv-backup.mjs dump | gzip | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:KV_BACKUP_PASS -out kv.json.gz.enc
+          ls -la kv.json.gz.enc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kv-${{ github.run_id }}
+          path: kv.json.gz.enc
+          retention-days: 30
