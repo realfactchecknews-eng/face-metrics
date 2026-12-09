@@ -3,6 +3,8 @@ name: KV backup
 # Ежедневный бэкап KV (кредиты, покупки, журнал платежей, рефералка, адресаты рассылок).
 # Репо публичный: файл шифруется паролем KV_BACKUP_PASS (копия в локальном .env) и лежит
 # артефактом 30 дней. Восстановление — README «Бэкап KV».
+# Расписание GitHub видит только в ветке по умолчанию (claude/face-geometry-tool-1tzc4e), поэтому
+# копия этого файла лежит и там, а скрипт всегда берётся из master.
 on:
   schedule:
     - cron: '30 0 * * *'   # 03:30 МСК
@@ -13,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: master
       - uses: actions/setup-node@v4
         with:
           node-version: 20
