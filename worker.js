@@ -1653,7 +1653,10 @@ async function lavaPoll(env) {
   const from = new Date(Math.max(LAVA_POLL_FROM, Date.now() - 24 * 3600e3)).toISOString();
   const r = await fetch(`https://gate.lava.top/api/v2/invoices?beginDate=${encodeURIComponent(from)}&size=100`, {
     headers: { 'X-Api-Key': env.LAVA_API_KEY },
-  }).then(x => x.ok ? x.json() : null).catch(() => null);
+  }).then(async x => x.ok ? x.json() : (console.log('lava poll http', x.status, (await x.text()).slice(0, 200)), null))
+    .catch((e) => (console.log('lava poll fail', String(e)), null));
+  // Без этой строки «Lava не отвечает» и «за сутки не было оплат» выглядели одинаково (09.12).
+  if (r) console.log('lava poll ok', (r.items || []).length, (r.items || []).filter(i => i.status === 'COMPLETED').length);
   const items = (r?.items || []).filter(i => i.status === 'COMPLETED' && Date.now() - Date.parse(i.datetime) > 120e3);
   if (!items.length) return;
   let catalog = null;
