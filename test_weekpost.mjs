@@ -55,3 +55,4 @@ const chanText = [...banks.CH_POLLS.flatMap((p) => [p.q, ...p.o]), ...banks.CH_T
 assert.ok(chanText.every((x) => !x.includes('—')), 'в тексте для канала длинное тире: ' + chanText.find((x) => x.includes('—')));
 assert.ok(weekPostText({ days: ['2026-12-08'], h: { '4.0': 52 }, lo: {}, hi: {} }).includes('52 разбора'), 'склонение');
 assert.ok(weekPostText({ days: ['2026-12-08'], h: { '4.0': 51 }, lo: {}, hi: {} }).includes('51 разбор,'), 'склонение');
+assert.ok(weekPostText({ days: ['2026-12-08'], h: { '4.0': 52 }, lo: {}, hi: {} }).startsWith('📊 неделя в цифрах, 8 декабря'), 'один день без «8-8»');

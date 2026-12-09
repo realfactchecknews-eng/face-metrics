@@ -6939,7 +6939,7 @@ function weekPostText(s) {
   const lo = best(s.lo), hi = best(s.hi);
   const day = (d) => [+d.slice(8), RU_MONTHS[+d.slice(5, 7) - 1]];
   const [d0, m0] = day(s.days[0]), [d1, m1] = day(s.days[s.days.length - 1]);
-  const span = m0 === m1 ? `${d0}-${d1} ${m1}` : `${d0} ${m0} - ${d1} ${m1}`;
+  const span = s.days.length === 1 ? `${d1} ${m1}` : m0 === m1 ? `${d0}-${d1} ${m1}` : `${d0} ${m0} - ${d1} ${m1}`;
   const n10 = n % 10, n100 = n % 100;
   const word = n10 === 1 && n100 !== 11 ? 'разбор' : n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? 'разбора' : 'разборов';
   // Стиль владельца (память stil-postov-kanala): с маленькой буквы, без длинных тире.
