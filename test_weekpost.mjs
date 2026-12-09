@@ -18,11 +18,11 @@ assert.deepEqual(WEEK_TIERS.map((t) => t[0]), [th('chadlite'), th('htn'), th('mt
 const s = { days: ['2026-12-07', '2026-12-08', '2026-12-13'],
   h: { '5.6': 1, '5.3': 1, '4.8': 18, '3.9': 60, '3.2': 15, '2.6': 5 }, lo: { EYES: 40, NOSE: 10 }, hi: { NOSE: 30, EYES: 2 } };
 const t = weekPostText(s);
-assert.ok(t.includes('7–13 декабря'), t);
-assert.ok(t.includes('Разобрано лиц за неделю: 100.'), t);
-assert.ok(t.includes('Chadlite и выше — 2%') && t.includes('HTN — 18%') && t.includes('MTN — 60%') && t.includes('LTN — 15%') && t.includes('Sub-3 и ниже — 5%'), t);
-assert.ok(t.includes('начинался с 5,6'), 'топ-1% из 100 — самый высокий балл: ' + t);
-assert.ok(t.includes('слабая черта — глаза (у 40%)') && t.includes('сильная — нос (у 30%)'), t);
+assert.ok(t.includes('7-13 декабря'), t);
+assert.ok(t.includes('за неделю 100 разборов'), t);
+assert.ok(t.includes('Chadlite и выше: 2%') && t.includes('HTN: 18%') && t.includes('MTN: 60%') && t.includes('LTN: 15%') && t.includes('Sub-3 и ниже: 5%'), t);
+assert.ok(t.includes('нужно было 5,6+'), 'топ-1% из 100 — самый высокий балл: ' + t);
+assert.ok(t.includes('слабая черта у людей глаза (у 40%)') && t.includes('самая сильная нос (у 30%)'), t);
 assert.equal(weekPostText({ days: ['2026-12-08'], h: { '4.0': 49 }, lo: {}, hi: {} }), null, 'меньше 50 разборов — пост не собираем');
 
 // Счётчик вызывается только для свежих обычных разборов.
@@ -48,4 +48,10 @@ console.log('test_weekpost banks ok', banks.CH_POLLS.length, banks.CH_TERMS.leng
 // диморфизм, а его в вариантах не было — правильный ответ нельзя было выбрать.
 const weak = banks.CH_POLLS.find((p) => /самой слабой/.test(p.q));
 for (const c of ['Глаза', 'Нос', 'Рот', 'Уши', 'Симметрия', 'Угловатость', 'Диморфизм', 'Гармония'])
-  assert.ok(weak.o.some((x) => x.startsWith(c)), 'в опросе нет категории ' + c);
+  assert.ok(weak.o.some((x) => x.startsWith(c.toLowerCase())), 'в опросе нет категории ' + c);
+
+// Длинных тире в текстах канала нет (просьба владельца 09.12, память stil-postov-kanala).
+const chanText = [...banks.CH_POLLS.flatMap((p) => [p.q, ...p.o]), ...banks.CH_TERMS.flatMap((x) => [x.t, x.d]), t];
+assert.ok(chanText.every((x) => !x.includes('—')), 'в тексте для канала длинное тире: ' + chanText.find((x) => x.includes('—')));
+assert.ok(weekPostText({ days: ['2026-12-08'], h: { '4.0': 52 }, lo: {}, hi: {} }).includes('52 разбора'), 'склонение');
+assert.ok(weekPostText({ days: ['2026-12-08'], h: { '4.0': 51 }, lo: {}, hi: {} }).includes('51 разбор,'), 'склонение');
