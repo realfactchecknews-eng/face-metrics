@@ -48,7 +48,7 @@ assert.match(w, /gw\.partner \? ` и на \$\{gw\.partner\}` : ''/, 'экран 
 
 // ── Призы, которые выдаёт не бот (флакон, скидка в магазине партнёра).
 const note = cut("startsWith('/gwnote')", "startsWith('/drawgiveaway')");
-assert.match(note, /adminNames\(env\)\.includes/, 'команда должна быть админской');
+assert.match(note, /await isAdminUser\(env, msg\.from\)/, 'команда должна быть админской');
 assert.match(note, /slice\(0, 300\)/, 'текст от владельца должен обрезаться');
 assert.match(note, /Активного розыгрыша нет/, 'без розыгрыша команда обязана сказать об этом');
 assert.match(note, /note === '-' \? '' : note/, 'нет способа убрать строку');
