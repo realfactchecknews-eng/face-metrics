@@ -5,3 +5,7 @@ node_modules/
 .wrangler/
 .claude/launch.json
 .env
+
+# Документы — только в приватном face-metrics-backup (ветка docs), см. docs-sync.sh
+README.md
+CLAUDE.md
