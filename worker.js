@@ -3949,6 +3949,8 @@ async function attributeReferral(env, tgid, code) {
   const ref = await getRef(env, code);
   if (!ref) return; // код не создан админом — игнорируем мусорные ссылки
   if (ref.personal && String(ref.ownerTgid) === String(tgid)) return; // нельзя рефералить самого себя
+  // Партнёр по своей же ссылке: иначе любой через анкету получает −15% и 30% себе же.
+  if (await refOwner(env, code) === String(tgid)) return;
   const already = await env.RATE_LIMIT.get(`refby:${tgid}`);
   if (already) return;
   await env.RATE_LIMIT.put(`refby:${tgid}`, code);
@@ -3997,6 +3999,7 @@ async function trackMediaPromoPurchase(env, tgid, pack, method, paidAmount) {
     if (!raw) return true; // код удалили админом между активацией и оплатой — не начисляем никому
     const promo = JSON.parse(raw);
     if (promo.mediaPct == null) return true;
+    if (String(promo.ownerTgid || '') === String(tgid)) return true; // свой промокод — без комиссии себе
     promo.purchases = (promo.purchases || 0) + 1;
     promo.revenueRub = (promo.revenueRub || 0) + packRevenueRub(pack, method, paidAmount);
     await env.RATE_LIMIT.put(`promo:${code}`, JSON.stringify(promo), { expirationTtl: 60 * 60 * 24 * 90 });
@@ -4222,6 +4225,8 @@ async function rejectPayout(env, id) {
 }
 function mediaMenuKb(isAdmin) {
   const rows = [
+    [{ text: '🤝 Стать партнёром', callback_data: 'apply' }],
+    [{ text: '📝 Примеры постов', callback_data: 'examples' }, { text: '💬 Обсудить условия', callback_data: 'talk' }],
     [{ text: '🔑 Привязать код', callback_data: 'claim' }],
     [{ text: '➕ Создать промокод', callback_data: 'newpromo' }],
     [{ text: '📊 Моя статистика', callback_data: 'mystats' }],
@@ -4233,6 +4238,110 @@ function mediaMenuKb(isAdmin) {
   }
   return { inline_keyboard: rows };
 }
+// ─── Партнёрка на автомате (09.12.2026) ───
+// Блогер жмёт «Стать партнёром» на facerate.ru/media.html → @FaceRateMedia_bot?start=partner →
+// анкета (соцсеть, ссылка, подписчики, просмотры) → сразу реф-ссылка и промокод с одним и тем же
+// словом, ставка одна для всех. Индивидуальные условия — кнопка «Обсудить», уходит админам.
+// partnerapp:tgid — анкета и выданный код; medapply:tgid — шаг анкеты (час).
+const PARTNER_PCT = 30;        // % партнёру с каждой покупки по его ссылке/коду
+const PARTNER_BUYER_PCT = 15;  // скидка его подписчикам
+const PARTNER_MANAGER = '@faceratemanager';
+const PARTNER_NETS = ['Telegram', 'TikTok', 'YouTube', 'Instagram', 'VK', 'Другое'];
+// «12к», «1.5k», «2 млн», «12 000» → число; мусор → NaN.
+function parseCount(t) {
+  const m = String(t).toLowerCase().replace(/\s+/g, '').replace(',', '.').match(/^(\d+(?:\.\d+)?)(к|k|тыс\.?|м|m|млн)?$/);
+  if (!m) return NaN;
+  const mul = !m[2] ? 1 : /^(к|k|тыс)/.test(m[2]) ? 1e3 : 1e6;
+  return Math.round(parseFloat(m[1]) * mul);
+}
+// Код из ника: латиница и цифры, 3-16 символов; занят в ref: или promo: — добавляем цифру.
+async function partnerCode(env, username, tgid) {
+  let base = String(username || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 14);
+  if (base.length < 3) base = 'FR' + String(tgid).slice(-5);
+  for (let i = 0; i < 50; i++) {
+    const code = i ? base + (i + 1) : base;
+    if (!(await refExists(env, code)) && !(await env.RATE_LIMIT.get(`promo:${code}`))) return code;
+  }
+  return 'FR' + String(tgid);
+}
+async function partnerApp(env, tgid) {
+  try { return JSON.parse(await env.RATE_LIMIT.get(`partnerapp:${tgid}`) || 'null'); } catch { return null; }
+}
+const fmtCount = (n) => Number(n || 0).toLocaleString('ru-RU');
+function partnerKitText(env, code) {
+  return `✅ Ты партнёр FaceRate!\n\n`
+    + `🔗 Твоя ссылка: ${refLink(env, code)}\n`
+    + `🎟 Твой промокод: ${code} (вводится в @${env.BOT_USERNAME || 'faceratepay_bot'} → «🎁 Ввести промокод»)\n\n`
+    + `Условия:\n• подписчикам −${PARTNER_BUYER_PCT}% на все тарифы по ссылке или промокоду\n`
+    + `• тебе ${PARTNER_PCT}% с каждой их покупки, не только с первой\n`
+    + `• вывод от ${PAYOUT_MIN_RUB}₽ кнопкой «💸 Запросить вывод»\n\n`
+    + `Ссылку ставь в посты и описание профиля, промокод — в видео, где ссылка не кликается. `
+    + `Готовые тексты — «📝 Примеры постов». Свою покупку по своей ссылке или коду в заработок не засчитываем.\n\n`
+    + `Хочешь другие условия или формат — «💬 Обсудить условия».`;
+}
+function partnerExamples(env, code) {
+  const link = code ? refLink(env, code) : '[твоя ссылка]';
+  const promo = code || '[твой промокод]';
+  const bot = '@' + (env.BOT_USERNAME || 'faceratepay_bot');
+  return [
+    `📝 Пост для Telegram или VK:\n\n`
+      + `Узнал, на сколько баллов тянет моё лицо 👀\n\n`
+      + `FaceRate разбирает лицо по одному фото:\n• 3D-сетка из 478 точек\n• симметрия, пропорции, кантал тилт, челюсть\n`
+      + `• балл по шкале PSL и оценка каждой черты\n• что реально можно подтянуть, а что нет\n\n`
+      + `Скан прямо на телефоне, за полминуты. Первый разбор бесплатно за подписку на их канал.\n\n`
+      + `По моей ссылке −${PARTNER_BUYER_PCT}% на все тарифы:\n👉 ${link}\n\nКидайте в комменты свой балл, сравним 👇`,
+    `🎬 Подписи для TikTok, Shorts, Reels (ссылка там не кликается — даём промокод):\n\n`
+      + `1) Проверил лицо нейросетью по шкале PSL. Ставь свой балл в комменты 👇 Промокод ${promo} — −${PARTNER_BUYER_PCT}% в ${bot}\n\n`
+      + `2) 478 точек на лице и честный балл за 30 секунд. Ссылка в профиле, промокод ${promo} −${PARTNER_BUYER_PCT}%\n\n`
+      + `3) Что у меня с симметрией и челюстью по мнению ИИ 😳 Пробуй сам: ${bot}, код ${promo}\n\n`
+      + `Идеи для ролика: реакция на свой балл; «до и после» стрижки или ухода; сравнить свой балл с другом.`,
+    `📱 Для сторис:\n\nМой балл PSL — ? 😏 Проверь свой: ${link}\n−${PARTNER_BUYER_PCT}% по ссылке\n\n`
+      + `Нельзя: обещать изменение лица или костей, оценивать чужие фото без согласия, целиться в аудиторию младше 18. `
+      + `Реклама по закону маркируется («Реклама» + erid) — если нужен erid, напиши в «💬 Обсудить условия».`,
+  ];
+}
+async function partnerFinish(env, tgid, username, a) {
+  const code = await partnerCode(env, username, tgid);
+  await createRef(env, code, `${a.net} ${a.link} · ${fmtCount(a.subs)} подп / ${fmtCount(a.views)} просм`, PARTNER_PCT);
+  await setRefBuyerPct(env, code, PARTNER_BUYER_PCT);
+  await claimRef(env, tgid, code);
+  // Тот же код промокодом: в видео ссылку не нажать, а слово запоминается. Без TTL — сам промокод
+  // при активации продлевает себе 90 дней, неиспользуемый партнёрский код не должен умирать молча.
+  await env.RATE_LIMIT.put(`promo:${code}`, JSON.stringify({ uses: 999999, max: 999999, mediaPct: PARTNER_PCT, discount: PARTNER_BUYER_PCT, revenueRub: 0, purchases: 0, ownerTgid: String(tgid) }));
+  await addOwnedPromo(env, tgid, code);
+  const app = { ...a, code, username: username || '', ts: Date.now() };
+  await env.RATE_LIMIT.put(`partnerapp:${tgid}`, JSON.stringify(app));
+  const who = username ? '@' + escHtml(username) : `<a href="tg://user?id=${tgid}">id ${tgid}</a>`;
+  for (const adminId of adminIds(env)) {
+    await mediaApi(env, 'sendMessage', { chat_id: adminId, parse_mode: 'HTML',
+      text: `🤝 Новый партнёр ${who}\n\n${escHtml(a.net)}: ${escHtml(a.link)}\nПодписчиков: ${fmtCount(a.subs)}, просмотров: ${fmtCount(a.views)}\nКод: <b>${code}</b> (${PARTNER_PCT}% / −${PARTNER_BUYER_PCT}%)` });
+  }
+  return code;
+}
+async function partnerTalk(env, tgid, username) {
+  if (await env.RATE_LIMIT.get(`medtalk:${tgid}`)) return false;
+  await env.RATE_LIMIT.put(`medtalk:${tgid}`, '1', { expirationTtl: 6 * 3600 });
+  const a = await partnerApp(env, tgid);
+  const who = username ? '@' + escHtml(username) : `<a href="tg://user?id=${tgid}">id ${tgid}</a>`;
+  const info = a ? `\n${escHtml(a.net)}: ${escHtml(a.link)}\nПодписчиков: ${fmtCount(a.subs)}, просмотров: ${fmtCount(a.views)}\nКод: ${a.code}` : '\nАнкету не заполнял.';
+  for (const adminId of adminIds(env)) {
+    await mediaApi(env, 'sendMessage', { chat_id: adminId, parse_mode: 'HTML', text: `💬 Хочет обсудить условия: ${who}${info}` });
+  }
+  return true;
+}
+function partnerNetKb() {
+  const rows = [];
+  for (let i = 0; i < PARTNER_NETS.length; i += 2) rows.push(PARTNER_NETS.slice(i, i + 2).map((n, j) => ({ text: n, callback_data: `apnet:${i + j}` })));
+  rows.push([{ text: '← Меню', callback_data: 'menu' }]);
+  return { inline_keyboard: rows };
+}
+async function partnerStart(env, tgid, send) {
+  const a = await partnerApp(env, tgid);
+  if (a) return send(partnerKitText(env, a.code), mediaMenuKb(isAdminId(env, tgid)));
+  await env.RATE_LIMIT.put(`medapply:${tgid}`, JSON.stringify({ step: 'net' }), { expirationTtl: 3600 });
+  return send(`🤝 Партнёрка FaceRate: ${PARTNER_PCT}% с каждой покупки твоих подписчиков, им −${PARTNER_BUYER_PCT}%.\n\nЧетыре вопроса — и сразу получишь ссылку и промокод.\n\n1/4. Где твоя основная площадка?`, partnerNetKb());
+}
+
 function mediaApi(env, method, body) {
   return fetch(`https://api.telegram.org/bot${env.MEDIA_BOT_TOKEN}/${method}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -4252,7 +4361,27 @@ async function mediaWebhook(request, env) {
     const isAdmin = isAdminId(env, tgid);
     const reply = (text, kb, extra) => editOrSend((m, bd) => mediaApi(env, m, bd), chat, cq.message.message_id, text, kb, extra);
     await mediaApi(env, 'answerCallbackQuery', { callback_query_id: cq.id });
-    if (data === 'claim') {
+    // Ушёл из анкеты в другую кнопку — иначе следующий его текст (код, сумма) съест анкета.
+    if (data !== 'apply' && !data.startsWith('apnet:')) await env.RATE_LIMIT.delete(`medapply:${tgid}`);
+    if (data === 'apply') {
+      await partnerStart(env, tgid, reply);
+    } else if (data.startsWith('apnet:')) {
+      const net = PARTNER_NETS[parseInt(data.slice(6), 10)];
+      if (!net) return new Response('ok');
+      await env.RATE_LIMIT.put(`medapply:${tgid}`, JSON.stringify({ step: 'link', net }), { expirationTtl: 3600 });
+      await reply(`2/4. ${net}: пришли ссылку на аккаунт или @ник.`);
+    } else if (data === 'examples') {
+      const a = await partnerApp(env, tgid);
+      const code = a ? a.code : (await ownedCodes(env, tgid))[0];
+      for (const t of partnerExamples(env, code)) await mediaApi(env, 'sendMessage', { chat_id: chat, text: t, disable_web_page_preview: true });
+      await mediaApi(env, 'sendMessage', { chat_id: chat, text: code ? 'Копируй и меняй под себя — главное, чтобы ссылка или промокод остались.' : 'Ссылку и промокод подставим, когда заполнишь анкету — «🤝 Стать партнёром».', reply_markup: mediaMenuKb(isAdmin) });
+    } else if (data === 'talk') {
+      const ok = await partnerTalk(env, tgid, cq.from.username);
+      const tail = cq.from.username ? 'Менеджер напишет тебе в Telegram.' : `У тебя нет @ника, и мы не сможем написать первыми — напиши сам ${PARTNER_MANAGER}.`;
+      await reply(ok ? `💬 Передал менеджеру. ${tail}
+
+Можно и сразу: ${PARTNER_MANAGER} — расскажи, какой формат и условия хочешь.` : `💬 Уже передал, менеджер скоро ответит. Или напиши сам: ${PARTNER_MANAGER}.`, mediaMenuKb(isAdmin));
+    } else if (data === 'claim') {
       await env.RATE_LIMIT.put(`medwait:${tgid}`, '1', { expirationTtl: 600 });
       await reply('🔑 Отправь одним сообщением код, который тебе дали (например ANNA).');
     } else if (data === 'mystats') {
@@ -4332,12 +4461,43 @@ async function mediaWebhook(request, env) {
   const text = (msg.text || '').trim();
   const isAdmin = isAdminId(env, tgid);
 
-  if (text === '/start' || text === '/menu') {
+  const send = (t, kb) => mediaApi(env, 'sendMessage', { chat_id: chat, text: t, reply_markup: kb, disable_web_page_preview: true });
+  if (/^\/start\s+partner$/.test(text)) {
+    await partnerStart(env, tgid, send);
+    return new Response('ok');
+  }
+  if (/^\/start(\s|$)/.test(text) || text === '/menu') {
+    await env.RATE_LIMIT.delete(`medapply:${tgid}`);
     await mediaApi(env, 'sendMessage', {
       chat_id: chat,
-      text: '👋 Привет! Это бот для партнёров FaceRate.\n\nПривяжи свой реф-код, чтобы видеть переходы, покупки и выручку по своей ссылке в любой момент.',
+      text: `👋 Привет! Это бот для партнёров FaceRate.\n\n🤝 Блогерам: ${PARTNER_PCT}% с каждой покупки твоих подписчиков, им −${PARTNER_BUYER_PCT}%. Анкета на минуту — и сразу ссылка, промокод и готовые тексты.\n\nУже дали код? Привяжи его, чтобы видеть переходы, покупки и заработок.`,
       reply_markup: mediaMenuKb(isAdmin),
     });
+    return new Response('ok');
+  }
+
+  const apRaw = await env.RATE_LIMIT.get(`medapply:${tgid}`);
+  if (apRaw && text && !text.startsWith('/')) {
+    let a; try { a = JSON.parse(apRaw); } catch { a = { step: 'net' }; }
+    const keep = (x) => env.RATE_LIMIT.put(`medapply:${tgid}`, JSON.stringify(x), { expirationTtl: 3600 });
+    if (a.step === 'net') { await send('1/4. Выбери площадку кнопкой:', partnerNetKb()); return new Response('ok'); }
+    if (a.step === 'link') {
+      a.link = text.slice(0, 200); a.step = 'subs'; await keep(a);
+      await send('3/4. Сколько у тебя подписчиков? Числом, можно «12к».');
+      return new Response('ok');
+    }
+    const n = parseCount(text);
+    if (!Number.isFinite(n) || n < 0) { await send('Не понял число. Пример: 12000 или 12к.'); return new Response('ok'); }
+    if (a.step === 'subs') {
+      a.subs = n; a.step = 'views'; await keep(a);
+      await send('4/4. Сколько в среднем просмотров у поста или ролика?');
+      return new Response('ok');
+    }
+    a.views = n;
+    await env.RATE_LIMIT.delete(`medapply:${tgid}`);
+    if (await partnerApp(env, tgid)) { const ex = await partnerApp(env, tgid); await send(partnerKitText(env, ex.code), mediaMenuKb(isAdmin)); return new Response('ok'); }
+    const code = await partnerFinish(env, tgid, msg.from.username, a);
+    await send(partnerKitText(env, code), mediaMenuKb(isAdmin));
     return new Response('ok');
   }
 
@@ -6690,7 +6850,7 @@ async function funnelText(env, days) {
 // «Неделя в цифрах» — люди голосуют, потом видят настоящие цифры. Без хардмакса и операций:
 // в канале много подростков.
 const CH_POLLS = [
-  { q: 'Как думаешь, какая черта чаще всего оказывается самой слабой в разборах FaceRate? Ответ — в понедельник в «Неделе в цифрах».', o: ['Глаза', 'Нос', 'Рот', 'Уши', 'Симметрия', 'Угловатость (челюсть, скулы)', 'Гармония пропорций'] },
+  { q: 'Как думаешь, какая черта чаще всего оказывается самой слабой в разборах FaceRate? Ответ — в понедельник в «Неделе в цифрах».', o: ['Глаза', 'Нос', 'Рот', 'Уши', 'Симметрия', 'Угловатость (челюсть, скулы)', 'Диморфизм (насколько черты мужские или женские)', 'Гармония пропорций'] },
   { q: 'Что сильнее всего решает в мужской внешности?', o: ['Челюсть', 'Глаза', 'Кожа', 'Волосы и стрижка', 'Рост и фигура'] },
   { q: 'Какой средний балл у тех, кто проверялся на этой неделе? Ответ — в понедельник.', o: ['Ниже 3', '3–3,5', '3,5–4', '4–4,5', 'Выше 4,5'] },
   { q: 'Мьюинг: твой опыт?', o: ['Делаю сейчас', 'Пробовал, бросил', 'Не пробовал', 'Считаю, что не работает'] },

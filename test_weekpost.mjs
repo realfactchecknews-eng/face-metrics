@@ -44,3 +44,8 @@ for (const t of banks.CH_TERMS) {
   assert.ok((`📖 Термин недели: ${t.t}\n\n${t.d}`).length < 4096, 'термин длиннее сообщения');
 }
 console.log('test_weekpost banks ok', banks.CH_POLLS.length, banks.CH_TERMS.length);
+// Опрос «самая слабая черта» обязан содержать все восемь категорий: 08.12 чаще всех слабым был
+// диморфизм, а его в вариантах не было — правильный ответ нельзя было выбрать.
+const weak = banks.CH_POLLS.find((p) => /самой слабой/.test(p.q));
+for (const c of ['Глаза', 'Нос', 'Рот', 'Уши', 'Симметрия', 'Угловатость', 'Диморфизм', 'Гармония'])
+  assert.ok(weak.o.some((x) => x.startsWith(c)), 'в опросе нет категории ' + c);
