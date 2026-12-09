@@ -6744,8 +6744,11 @@ async function loadGuideText(){
   if (GUIDE_TEXT || guideLoading) return GUIDE_TEXT;
   guideLoading = true;
   try {
-    const r = await fetch('guide-web.json');
-    GUIDE_TEXT = await r.json();
+    // Главы отдаёт воркер и только купившим гайд (раньше — открытый файл на сайте).
+    const acc = getAccount();
+    const r = await fetch(WORKER_URL + '/guide-text', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: acc ? acc.token : null }) });
+    const d = await r.json();
+    GUIDE_TEXT = Array.isArray(d) ? d : null;
   } catch { GUIDE_TEXT = null; }
   guideLoading = false;
   return GUIDE_TEXT;

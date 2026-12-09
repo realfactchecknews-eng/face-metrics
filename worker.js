@@ -186,6 +186,7 @@ export default {
       if (path === '/bulk-discount-once') return await bulkDiscountStart(request, env, ctx);
       if (path === '/progress')     return await progressGet(request, env);
       if (path === '/progress-tip') return await progressTip(request, env);
+      if (path === '/guide-text')   return await guideText(request, env);
       return await analyze(request, env);
     } catch (e) {
       return json({ error: 'server', text: 'Внутренняя ошибка: ' + e.message });
@@ -7088,6 +7089,18 @@ async function progressGet(request, env) {
 }
 
 // Персональный текст задания недели: базовый пункт плана + личный совет из анализа.
+// Текст глав гайда для раздела «Ведение» — только купившим гайд. До 09.12 лежал открытым файлом
+// guide-web.json на сайте и в публичном репо. Теперь — ключ KV guidetext (без TTL), исходник
+// у владельца: ~/Downloads/facerate/guide-web.json; залить заново — README «Гайд: текст глав».
+async function guideText(request, env) {
+  let body; try { body = await request.json(); } catch { return cors('Bad JSON', 400); }
+  const sess = await getSession(env, body.token);
+  if (!sess) return json({ error: 'auth' });
+  if ((await env.RATE_LIMIT.get(`guide:${sess.id}`)) !== '1') return json({ error: 'pay' });
+  const raw = await env.RATE_LIMIT.get('guidetext');
+  return raw ? cors(raw, 200, 'application/json') : json({ error: 'none' });
+}
+
 async function progressTip(request, env) {
   let body; try { body = await request.json(); } catch { return cors('Bad JSON', 400); }
   const sess = await getSession(env, body.token);
