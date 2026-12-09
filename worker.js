@@ -4309,7 +4309,7 @@ async function partnerFinish(env, tgid, username, a) {
   // при активации продлевает себе 90 дней, неиспользуемый партнёрский код не должен умирать молча.
   await env.RATE_LIMIT.put(`promo:${code}`, JSON.stringify({ uses: 999999, max: 999999, mediaPct: PARTNER_PCT, discount: PARTNER_BUYER_PCT, revenueRub: 0, purchases: 0, ownerTgid: String(tgid) }));
   await addOwnedPromo(env, tgid, code);
-  const app = { ...a, code, username: username || '', ts: Date.now() };
+  const { step, ...rest } = a; const app = { ...rest, code, username: username || '', ts: Date.now() };
   await env.RATE_LIMIT.put(`partnerapp:${tgid}`, JSON.stringify(app));
   const who = username ? '@' + escHtml(username) : `<a href="tg://user?id=${tgid}">id ${tgid}</a>`;
   for (const adminId of adminIds(env)) {

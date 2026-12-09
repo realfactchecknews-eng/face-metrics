@@ -131,7 +131,7 @@ var I18N = {
       "<li><b>Nothing covering the face.</b> Hair off the forehead, no glasses, hat or mask.</li>" +
       "<li><b>Neutral expression, mouth closed.</b> A smile changes both the cheeks and the eyes.</li>" +
       "<li><b>No filters or beauty mode.</b> They edit exactly what we measure.</li>",
-    footLegal: "<a href='terms-en.html' style='color:#888;text-decoration:none'>Terms of use</a>&nbsp;·&nbsp;<a href='privacy-en.html' style='color:#888;text-decoration:none'>Privacy policy</a>",
+    footLegal: "<a href='terms-en.html' style='color:#888;text-decoration:none'>Terms of use</a>&nbsp;·&nbsp;<a href='privacy-en.html' style='color:#888;text-decoration:none'>Privacy policy</a>&nbsp;·&nbsp;<a href='media.html#bloggers' style='color:#888;text-decoration:none'>Partners</a>",
     // dynamic
     pwReady: "Your report is ready",
     pwLoginSub: "Log in with Telegram to unlock the result. One tap — no phone number, no password.",
@@ -289,7 +289,7 @@ var I18N = {
       "<li><b>Ничего не перекрывает лицо.</b> Волосы со лба, без очков, шапки и маски.</li>" +
       "<li><b>Нейтральное выражение, рот закрыт.</b> Улыбка меняет и щёки, и глаза.</li>" +
       "<li><b>Без фильтров и бьюти-режима.</b> Они правят ровно то, что мы измеряем.</li>",
-    footLegal: "<a href='terms.html' style='color:#888;text-decoration:none'>Пользовательское соглашение</a>&nbsp;·&nbsp;<a href='privacy.html' style='color:#888;text-decoration:none'>Политика конфиденциальности</a>",
+    footLegal: "<a href='terms.html' style='color:#888;text-decoration:none'>Пользовательское соглашение</a>&nbsp;·&nbsp;<a href='privacy.html' style='color:#888;text-decoration:none'>Политика конфиденциальности</a>&nbsp;·&nbsp;<a href='media.html#bloggers' style='color:#888;text-decoration:none'>Партнёрам</a>",
     pwReady: "Твой отчёт готов",
     pwLoginSub: "Войди через Telegram, чтобы открыть результат. Один тап — без номера и пароля.",
     pwGeoNote: "Это пропорции, замеренные на твоём устройстве, а не оценка. Балл PSL и полный разбор — дальше.",
