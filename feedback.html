@@ -29,6 +29,13 @@
   .collab input[type=checkbox] { width:18px; height:18px; accent-color:var(--accent); }
   .contact { margin-top:12px; display:none; }
   .contact.show { display:block; }
+  .partner-line { display:block; margin:0 0 28px; padding:12px 16px; border:1px dashed #5a4c33; border-radius:10px; color:#aaa; text-decoration:none; font-size:0.98rem; }
+  .partner-line b { color:#e8d4a0; font-weight:600; }
+  .partner-line:hover { border-color:var(--accent); }
+  .partner-card { display:grid; gap:6px; margin-bottom:12px; padding:14px 16px; border:1px solid var(--accent); border-radius:10px; background:rgba(196,164,107,0.06); }
+  .partner-card b { color:#e8d4a0; font-weight:600; }
+  .partner-card span { color:#aaa; font-size:0.98rem; }
+  .partner-card a { justify-self:start; margin-top:4px; padding:10px 18px; background:var(--accent); color:#0a0a0a; text-decoration:none; border-radius:8px; font-weight:600; }
   .contact input { width:100%; box-sizing:border-box; background:#141414; border:1px solid #333; color:#cfcac4; font-family:inherit; font-size:1.05rem; padding:10px 12px; border-radius:8px; }
   .submit { margin-top:36px; width:100%; padding:16px; border:none; border-radius:10px; background:var(--accent); color:#0a0a0a; font-family:inherit; font-size:1.15rem; cursor:pointer; font-weight:600; }
   .submit:disabled { opacity:0.5; cursor:not-allowed; }
@@ -68,6 +75,8 @@
     <p class="status" id="loginStatus"></p>
   </div>
 
+  <a class="partner-line" href="media.html#bloggers">Блогер или канал? <b>Стать партнёром — 30% с продаж →</b></a>
+
   <form id="fbForm">
     <div class="note">Отзыв анонимный для других пользователей — увидим только мы, чтобы делать сервис лучше. Пройти можно один раз на аккаунт.</div>
 
@@ -95,7 +104,12 @@
         <label for="collab" style="margin:0">Хотите с нами сотрудничать (блог/канал/партнёрство)?</label>
       </div>
       <div class="contact" id="contactWrap">
-        <input type="text" id="contact" maxlength="300" placeholder="Ваш Telegram / контакт для связи" />
+        <div class="partner-card">
+          <b>Блогерам и каналам — партнёрка на автомате</b>
+          <span>30% с каждой покупки ваших подписчиков, им −15%. Анкета на минуту — ссылка, промокод и готовые тексты сразу.</span>
+          <a href="media.html#bloggers" target="_blank" rel="noopener">Стать партнёром →</a>
+        </div>
+        <input type="text" id="contact" maxlength="300" placeholder="Или оставьте Telegram — менеджер напишет сам" />
       </div>
     </div>
 
