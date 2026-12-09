@@ -28,4 +28,8 @@ eq(/createRef\(env, code, [^;]+PARTNER_PCT\)/.test(fin) && /mediaPct: PARTNER_PC
 // Кнопка сайта ведёт в анкету.
 eq(fs.readFileSync(new URL('./media.html', import.meta.url), 'utf8').includes('t.me/FaceRateMedia_bot?start=partner'), true, 'site button');
 eq(/\\\/start\\s\+partner\$/.test(src), true, 'deep link handled');
+// Страница для блогеров: в выкладке, кнопка ведёт в анкету, подвал сайта ссылается на неё.
+eq(fs.readFileSync(new URL('./.github/workflows/deploy.yml', import.meta.url), 'utf8').includes('partners.html'), true, 'partners.html deployed');
+eq(fs.readFileSync(new URL('./partners.html', import.meta.url), 'utf8').includes('t.me/FaceRateMedia_bot?start=partner'), true, 'partners page button');
+eq(src.includes('PARTNER_PCT = 30') && fs.readFileSync(new URL('./partners.html', import.meta.url), 'utf8').includes('<b>30%</b>'), true, 'page rate matches bot');
 console.log(`test_partner: ${ok} ok`);

@@ -71,6 +71,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://facerate.ru/partners.html</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://facerate.ru/hunter-eyes.html</loc>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
