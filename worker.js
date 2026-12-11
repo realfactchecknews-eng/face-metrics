@@ -6345,11 +6345,13 @@ async function challengeApi(request, env) {
     if (await env.RATE_LIMIT.get(ak)) return json({ ok: true, dup: true });
     await env.RATE_LIMIT.put(ak, String(sc.p), { expirationTtl: 86400 * 30 });
     if (!isGuestId(ch.tg)) {
-      const who = String(sess.first_name || '').replace(/[<>&]/g, '').slice(0, 24) || 'Твой друг';
-      const win = sc.p > ch.p ? 'и обошёл тебя 😬' : sc.p < ch.p ? '— ты победил 🏆' : '— ничья 🤝';
+      const name = String(sess.first_name || '').replace(/[<>&]/g, '').slice(0, 24);
+      const who = name || 'Друг';
+      const score = `<b>${sc.p.toFixed(1)}</b> против твоих <b>${ch.p.toFixed(1)}</b>`;
+      const head = sc.p > ch.p ? `💀 Тебя моггнул ${who}: ${score}` : sc.p < ch.p ? `🗿 ${who} моггнут: ${score}` : `🤝 ${who} принял вызов — ничья: ${score}`;
       await tgApi(env, 'sendMessage', {
         chat_id: ch.tg,
-        text: `⚔️ ${who} принял твой вызов: <b>${sc.p.toFixed(1)}</b> против твоих <b>${ch.p.toFixed(1)}</b> ${win}\n\nКинь вызов ещё кому-нибудь — кнопка «Вызвать друга» под результатом.`,
+        text: `${head}\n\nКинь вызов ещё кому-нибудь — кнопка «Вызвать друга» под результатом.`,
         parse_mode: 'HTML',
         reply_markup: { inline_keyboard: [[{ text: '🔁 Реванш с новым фото', url: 'https://facerate.ru/?open=analyze&utm_source=telegram&utm_medium=challenge' }]] },
       });

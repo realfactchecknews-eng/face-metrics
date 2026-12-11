@@ -204,9 +204,9 @@ var I18N = {
     labelSym: "Symmetry", labelLips: "Lips / Cheekbones",
     shareCardTag: "PSL RATING · facerate.ru", shareText: "My PSL rating — facerate.ru",
     errNoFace: "Couldn't find a face in this photo. What usually helps: face close-up and straight to the camera, nothing covering the eyes, even light from the front, no filters.",
-    chalBtn: "⚔️ Challenge a friend — can they beat you?", chalText: "My face score is {p} ({tier}). Can you beat it? ⚔️", chalCopied: "Link copied — send it to a friend ✓",
-    chalBanner: "⚔️ {n} challenges you: {p} · {tier}. Upload a photo to see who wins.", chalFriend: "A friend",
-    chalTitle: "Challenge", chalYou: "You", chalWin: "You won 🏆", chalLose: "{n} is ahead for now", chalDraw: "Draw 🤝",
+    chalBtn: "⚔️ Challenge a friend — who mogs who?", chalText: "My face score is {p} ({tier}). Can you mog me? ⚔️", chalCopied: "Link copied — send it to a friend ✓",
+    chalBanner: "⚔️ {n} wants to mog you: {p} · {tier}. Upload a photo to see who mogs who.", chalFriend: "A friend",
+    chalTitle: "Challenge", chalYou: "You", chalWin: "You mogged {n} 🗿", chalLose: "{n} mogged you 💀", chalDraw: "Draw — nobody got mogged 🤝",
     chalBetter: "yours is stronger", chalWorse: "theirs is stronger", chalSame: "even", chalBack: "⚔️ Challenge them back",
     tzBar: "Unlocked 2 of 8 categories", lockWhy: "why, and what to do about it — in the full report", lockBest: "Your strongest feature is among the locked categories", offerLine: "% off any plan — ends in", offerBtn: "Unlock full report with discount",
     errGeneric: "Analysis error. Try refreshing the page.",
@@ -365,9 +365,9 @@ var I18N = {
     labelSym: "Симметрия", labelLips: "Губы / Скулы",
     shareCardTag: "PSL РЕЙТИНГ · facerate.ru", shareText: "Мой PSL рейтинг — facerate.ru",
     errNoFace: "Не нашли лицо на фото. Чаще всего помогает: лицо крупно и прямо в камеру, глаза ничем не закрыты, ровный свет спереди, без фильтров.",
-    chalBtn: "⚔️ Вызвать друга — побьёт твой балл?", chalText: "Мой балл внешности {p} ({tier}). Побьёшь? ⚔️", chalCopied: "Ссылка скопирована — отправь другу ✓",
-    chalBanner: "⚔️ {n} бросает тебе вызов: {p} · {tier}. Загрузи фото — узнаем, кто сильнее.", chalFriend: "Друг",
-    chalTitle: "Вызов", chalYou: "Ты", chalWin: "Ты победил 🏆", chalLose: "{n} пока впереди", chalDraw: "Ничья 🤝",
+    chalBtn: "⚔️ Вызвать друга — кто кого моггнет?", chalText: "Мой балл внешности {p} ({tier}). Сможешь меня моггнуть? ⚔️", chalCopied: "Ссылка скопирована — отправь другу ✓",
+    chalBanner: "⚔️ {n} хочет тебя моггнуть: {p} · {tier}. Загрузи фото — посмотрим, кто кого.", chalFriend: "Друг",
+    chalTitle: "Вызов", chalYou: "Ты", chalWin: "{n} моггнут 🗿", chalLose: "Тебя моггнул {n} 💀", chalDraw: "Ничья — никто никого не моггнул 🤝",
     chalBetter: "у тебя сильнее", chalWorse: "сильнее у соперника", chalSame: "поровну", chalBack: "⚔️ Бросить вызов в ответ",
     tzBar: "Открыто 2 из 8 категорий", lockWhy: "почему так и что с этим делать — в полном разборе", lockBest: "Твоя самая сильная черта — среди закрытых категорий", offerLine: "% на любой тариф — осталось", offerBtn: "Открыть полный разбор со скидкой",
     errGeneric: "Ошибка при анализе. Попробуйте обновить страницу.",
@@ -3352,7 +3352,7 @@ function chalAnswer(parsed) {
 }
 function chalRender(me, d) {
   var box = document.getElementById("chalResult"); if (!box) return;
-  var p = Math.round(me.psl * 10) / 10, verdict = p > d.p ? t("chalWin") : p < d.p ? chalFill(t("chalLose"), d) : t("chalDraw");
+  var p = Math.round(me.psl * 10) / 10, verdict = chalFill(p > d.p ? t("chalWin") : p < d.p ? t("chalLose") : t("chalDraw"), d);
   var rows = SCORED_CATS.map(function (k) {
     var a = Math.round(me.cats[k.key] * 10) / 10, b = d.c[k.key];
     var cls = a > b ? "win" : a < b ? "lose" : "same", w = a > b ? t("chalBetter") : a < b ? t("chalWorse") : t("chalSame");
