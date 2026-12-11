@@ -4340,6 +4340,24 @@ function refreshAccount() {
 // Покупка кредитов: воркер создаёт Stars-инвойс, открываем в Telegram.
 // location.href вместо window.open — попап после fetch блокируется на мобилах
 // (из-за этого кнопки покупки казались «некликабельными»).
+// 11.12.2026: Lava создаёт счёт 7–14 с, всё это время человек смотрел на «Создаю счёт…».
+// Счёт картой/СБП просим заранее, пока открыт выбор способа; неоплаченный счёт ни на что не влияет.
+var _invPre = null;
+function invoiceReq(acc, pack, payMethod) {
+  return fetch(WORKER_URL + "/buy", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: acc.token, pack: pack, lang: lang(), method: payMethod || "stars", src: TG_MINI ? "mini" + (/^ads_\w{1,20}$/.test(TG_MINI.start || "") ? ":" + TG_MINI.start : "") : "site" + dossierTag() + guestTag() }),
+  }).then(function(r){ return r.json(); });
+}
+function prefetchInvoice(pack, payMethod) {
+  var acc = getAccount();
+  if (!acc || (payMethod !== "rub" && payMethod !== "sbp")) return;
+  var key = acc.token + ":" + pack + ":" + payMethod;
+  if (_invPre && _invPre.key === key && Date.now() - _invPre.t < 600000) return;
+  var p = invoiceReq(acc, pack, payMethod);
+  _invPre = { key: key, t: Date.now(), p: p };
+  p.then(function (d) { if (!d || d.error || !d.link) _invPre = null; }, function () { _invPre = null; });
+}
 function buyPack(pack, btn, payMethod) {
   var acc = getAccount();
   if (!acc) { backToUploadTop(); return; }
@@ -4347,10 +4365,9 @@ function buyPack(pack, btn, payMethod) {
   // Pro: вкладку открываем сразу в клике (после fetch её заблокирует), чтобы страница с отчётом
   // и фото осталась — иначе после возврата пришлось бы заново скачивать и разбирать снимок.
   var win = pack === "pro" && !tgMini() ? window.open("", "_blank") : null;
-  fetch(WORKER_URL + "/buy", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: acc.token, pack: pack, lang: lang(), method: payMethod || "stars", src: TG_MINI ? "mini" + (/^ads_\w{1,20}$/.test(TG_MINI.start || "") ? ":" + TG_MINI.start : "") : "site" + dossierTag() + guestTag() }),
-  }).then(function(r){ return r.json(); }).then(function(d){
+  var key = acc.token + ":" + pack + ":" + payMethod, pre = _invPre && _invPre.key === key && Date.now() - _invPre.t < 600000 ? _invPre.p : null;
+  _invPre = null;   // одна ссылка — одна попытка оплаты
+  (pre || invoiceReq(acc, pack, payMethod)).then(function(d){
     if (btn) btn.disabled = false;
     if (d.error || !d.link) { if (win) win.close(); if (btn) btn.textContent = t("invoiceErr"); return; }
     fmStep("invoice_ok");
@@ -4774,6 +4791,7 @@ function showPaywall(state, st, mode) {
       actions.innerHTML = "";
       title.textContent = (home === renderTeaser && { p1: t("tzOpen"), p5: t("tzFive") }[id]) || (id === "pro" ? t("proTitle") : packNames[id]) || t("pwPickPack");
       sub.textContent = t("pwPickMethod");
+      prefetchInvoice(id, avail.filter(function (m) { return m === "rub" || m === "sbp"; })[0]);
       avail.forEach(function (m) {
         var was = payPrice(id, p, m) < rawPrice(p, m) ? " <s class='pw-was'>" + rawPrice(p, m) + unitOf(m) + "</s>" : "";
         btn(methodNames[m] + " — " + was + " " + payPrice(id, p, m) + unitOf(m), "pw-btn pw-btn-main", function (b) { buyPack(id, b, m); });
