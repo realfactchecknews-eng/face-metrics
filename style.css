@@ -1242,6 +1242,15 @@ canvas {
   margin: 0;
 }
 
+.score-row-locked .score-bar-fill { opacity: .45; }
+.lock-q { filter: blur(2px); }
+.lock-why {
+  background: none; border: 0; padding: 0; cursor: pointer; text-align: left;
+  font: inherit; font-size: .95rem; color: var(--text-dim); text-decoration: underline dotted; text-underline-offset: 3px;
+}
+.lock-why:hover { color: var(--accent); }
+.lock-hint { margin: 0 0 24px; color: var(--accent); font-size: 1rem; }
+
 .recs-card {
   padding: 30px;
 }

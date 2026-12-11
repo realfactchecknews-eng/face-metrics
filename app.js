@@ -204,7 +204,7 @@ var I18N = {
     labelSym: "Symmetry", labelLips: "Lips / Cheekbones",
     shareCardTag: "PSL RATING · facerate.ru", shareText: "My PSL rating — facerate.ru",
     errNoFace: "Couldn't find a face in this photo. What usually helps: face close-up and straight to the camera, nothing covering the eyes, even light from the front, no filters.",
-    tzBar: "Unlocked 2 of 8 categories", offerLine: "% off any plan — ends in", offerBtn: "Unlock full report with discount",
+    tzBar: "Unlocked 2 of 8 categories", lockWhy: "why, and what to do about it — in the full report", lockBest: "Your strongest feature is among the locked categories", offerLine: "% off any plan — ends in", offerBtn: "Unlock full report with discount",
     errGeneric: "Analysis error. Try refreshing the page.",
     emptyAnswer: "Empty response.",
     cashbackToast: "🎁 Cashback! +1 free analysis for every 5 credits you buy and spend.",
@@ -361,7 +361,7 @@ var I18N = {
     labelSym: "Симметрия", labelLips: "Губы / Скулы",
     shareCardTag: "PSL РЕЙТИНГ · facerate.ru", shareText: "Мой PSL рейтинг — facerate.ru",
     errNoFace: "Не нашли лицо на фото. Чаще всего помогает: лицо крупно и прямо в камеру, глаза ничем не закрыты, ровный свет спереди, без фильтров.",
-    tzBar: "Открыто 2 из 8 категорий", offerLine: "% на любой тариф — осталось", offerBtn: "Открыть полный разбор со скидкой",
+    tzBar: "Открыто 2 из 8 категорий", lockWhy: "почему так и что с этим делать — в полном разборе", lockBest: "Твоя самая сильная черта — среди закрытых категорий", offerLine: "% на любой тариф — осталось", offerBtn: "Открыть полный разбор со скидкой",
     errGeneric: "Ошибка при анализе. Попробуйте обновить страницу.",
     emptyAnswer: "Пустой ответ.",
     cashbackToast: "🎁 Кешбэк! +1 бесплатный анализ за каждые 5 купленных и потраченных.",
@@ -2910,7 +2910,8 @@ function renderAIReport(text, skipSideEffects, isTeaser) {
   }
   // Бесплатный тизер: оценки приходят все (иначе нечем считать балл), но на экран
   // пускаем две категории, остальные закрыты до покупки.
-  if (isTeaser && parsed.categories.length > TEASER_CATS) parsed.categories = parsed.categories.slice(0, TEASER_CATS);
+  var lockedCats = [];
+  if (isTeaser && parsed.categories.length > TEASER_CATS) { lockedCats = parsed.categories.slice(TEASER_CATS); parsed.categories = parsed.categories.slice(0, TEASER_CATS); }
   window._fmParsed = parsed; // для share-карточки
   var scoreEl = document.getElementById("overallScoreNum");
   document.getElementById("overallDesc").textContent = parsed.overallDesc;
@@ -2966,6 +2967,7 @@ function renderAIReport(text, skipSideEffects, isTeaser) {
         requestAnimationFrame(function() { requestAnimationFrame(function() { fill.style.width = (cat.score * 10) + "%"; }); });
       }, idx * 100 + 200);
     });
+    if (lockedCats.length && tzLockOn()) renderLockedCats(catContainer, parsed.categories, lockedCats);
   } else {
     var pre = document.createElement("pre");
     pre.style.cssText = "white-space:pre-wrap;font-size:.85rem;color:var(--text-dim);line-height:1.7;font-family:inherit;";
@@ -3060,7 +3062,35 @@ function tzBarOn() {
     return v === "1";
   } catch (e) { return false; }
 }
-function tzStep(step) { fmStep(step); if (tzBarOn()) fmStep(step + "_b"); }
+function tzStep(step) { fmStep(step); if (tzBarOn()) fmStep(step + "_b"); if (tzLockOn()) fmStep(step + "_l"); }
+// A/B 50/50 (11.12.2026): после разбора тариф выбирали <1% — шесть закрытых категорий просто
+// пропадали с экрана. Варианту показываем их строками: настоящая полоса и первая цифра «7.?»,
+// пояснение под замком. Оценки и так приходят в бесплатном ответе (teaserCut режет только текст).
+var TZLOCK_SHARE = 0.5;
+function tzLockOn() {
+  try {
+    var v = localStorage.getItem("fm-tzlock");
+    if (v !== "1" && v !== "0") { v = Math.random() < TZLOCK_SHARE ? "1" : "0"; localStorage.setItem("fm-tzlock", v); }
+    return v === "1";
+  } catch (e) { return false; }
+}
+function renderLockedCats(box, open, locked) {
+  var best = function (a) { return a.reduce(function (m, c) { return Math.max(m, c.score); }, 0); };
+  if (best(locked) > best(open)) {
+    var hint = document.createElement("p"); hint.className = "lock-hint"; hint.textContent = t("lockBest");
+    box.appendChild(hint);
+  }
+  locked.forEach(function (cat, i) {
+    var row = document.createElement("div"); row.className = "score-row score-row-locked";
+    row.innerHTML = '<div class="score-row-header"><span class="score-name">' + cat.label + '</span>' +
+      '<span class="score-val">' + Math.floor(cat.score) + '.<span class="lock-q">?</span><span style="color:var(--text-dim);font-size:.75em">/10</span></span></div>' +
+      '<div class="score-bar-track"><div class="score-bar-fill" style="width:' + (Math.floor(cat.score) * 10) + '%"></div></div>' +
+      '<button type="button" class="lock-why">🔒 ' + t("lockWhy") + '</button>';
+    row.querySelector("button").addEventListener("click", openTeaserPaywall);
+    row.style.animationDelay = (i * 80 + 400) + "ms";
+    box.appendChild(row);
+  });
+}
 var _tzIO = null;
 function tzWatchCard(box) {
   if (_tzIO) _tzIO.disconnect();
