@@ -108,7 +108,7 @@ var I18N = {
     pwEyebrow: "SCAN COMPLETE",
     lastReportEyebrow: "PREVIOUS REPORT",
     share: "Share result",
-    tgCard: "📩 Send card to Telegram", tgCardSending: "Sending…", tgCardOk: "✅ Sent! Check your Telegram", tgCardErr: "Failed — try again",
+    partnerNudge: "Posting your score? Partner program: 30% of your followers' purchases →", tgCard: "📩 Send card to Telegram", tgCardSending: "Sending…", tgCardOk: "✅ Sent! Check your Telegram", tgCardErr: "Failed — try again",
     consentTitle: "Terms of Use",
     consentBody: "<p>By pressing “I agree” you confirm that:</p><ul>" +
       "<li>you are <b>18 or older</b>;</li>" +
@@ -266,7 +266,7 @@ var I18N = {
     pwEyebrow: "СКАНИРОВАНИЕ ЗАВЕРШЕНО",
     lastReportEyebrow: "ПРОШЛЫЙ ОТЧЁТ",
     share: "Поделиться результатом",
-    tgCard: "📩 Карточку в Telegram", tgCardSending: "Отправляю…", tgCardOk: "✅ Готово! Проверь Telegram", tgCardErr: "Не вышло — ещё раз",
+    partnerNudge: "Выкладываешь свой балл? Ставь свою ссылку: 30% с покупок подписчиков и бонусы за просмотры →", tgCard: "📩 Карточку в Telegram", tgCardSending: "Отправляю…", tgCardOk: "✅ Готово! Проверь Telegram", tgCardErr: "Не вышло — ещё раз",
     consentTitle: "Пользовательское соглашение",
     consentBody: "<p>Нажимая «Принимаю», вы подтверждаете, что:</p><ul>" +
       "<li>вам <b>исполнилось 18 лет</b>;</li>" +
@@ -3240,11 +3240,25 @@ function renderReportInto(box, text, score, date) {
 }
 function esc(s) { return String(s).replace(/[&<>]/g, function(m){ return ({"&":"&amp;","<":"&lt;",">":"&gt;"})[m]; }); }
 
+// 11.12.2026: кто делится карточкой, тот уже постит свой балл — зовём в партнёрку, чтобы постил со своей
+// ссылкой. Только по-русски (страница русская). Переходы видно в /funnel: статья partners, источник utm_share.
+function showPartnerNudge() {
+  var a = document.getElementById("partnerNudge");
+  if (!a || lang() !== "ru") return;
+  a.classList.remove("hidden");
+  if (!a._fm) {
+    a._fm = 1;
+    // В мини-аппе ссылка своего домена увела бы с экрана результата без возврата — открываем браузером Telegram.
+    a.addEventListener("click", function (e) { var W = tgMini(); if (W) { e.preventDefault(); W.openLink(a.href); } });
+  }
+}
+
 /* ───────────────────  Поделиться: PNG-карточка из canvas  ─────────────────── */
 (function initShare() {
   var shareBtn = document.getElementById("shareBtn");
   if (!shareBtn) return;
   shareBtn.addEventListener("click", async function() {
+    showPartnerNudge();
     var blob = await buildShareCard();
     if (!blob) return;
     var file = new File([blob], "facerate.jpg", { type: "image/jpeg" });
@@ -3275,6 +3289,7 @@ function esc(s) { return String(s).replace(/[&<>]/g, function(m){ return ({"&":"
   var b = document.getElementById("tgCardBtn");
   if (!b) return;
   b.addEventListener("click", function() {
+    showPartnerNudge();
     var acc = getAccount();
     if (!acc) { backToUploadTop(); return; }
     b.disabled = true; b.textContent = t("tgCardSending");

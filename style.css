@@ -2078,6 +2078,10 @@ body.analyzing #mainFooter .footer-extra { display: none; }
 /* Кнопка «карточку в Telegram» — вторая рядом с шерингом */
 .btn-share-tg { background: none; border: 1px solid var(--accent); color: var(--accent); margin-top: 10px; }
 .btn-share-tg:hover { background: rgba(196,164,107,0.12); }
+/* 11.12.2026: зов в партнёрку под кнопками «Поделиться» — появляется после нажатия. */
+.partner-nudge { display: block; margin-top: 14px; padding: 12px 14px; border: 1px dashed rgba(196,164,107,0.45); border-radius: 12px; color: var(--accent); font-size: 0.9rem; line-height: 1.4; text-decoration: none; text-align: center; }
+.partner-nudge:hover { background: rgba(196,164,107,0.08); }
+.partner-nudge.hidden { display: none; }
 
 /* Карточка-баннер перехода в Who Moggs? из результатов анализа — заметный апселл сразу после отчёта */
 .compare-cta-card {

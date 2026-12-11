@@ -2099,6 +2099,8 @@ function menuKb(L, short) {
     [{ text: b.kbOrders, callback_data: 'orders' }],
     [{ text: b.kbPromo, callback_data: 'promo' }],
     [{ text: b.kbMyRef, callback_data: 'myref' }],
+    // 11.12.2026: партнёрка для блогеров. Страница только русская — английскому меню кнопку не показываем.
+    ...(L === 'ru' ? [[{ text: '💸 Зарабатывать с нами', url: 'https://facerate.ru/partners.html?utm_source=bot' }]] : []),
     [{ text: FACE_T[L].btn, callback_data: 'face' }],
     [{ text: b.kbFree, callback_data: 'free' }],
     [{ text: b.kbSub, callback_data: 'mysub' }, { text: b.kbGw, callback_data: 'gw' }],
