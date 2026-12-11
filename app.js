@@ -3070,15 +3070,12 @@ function openTeaserPaywall() {
 
 // A/B 50/50 (06.12.2026): кнопку полного разбора открывали 3% — она девятым блоком внизу.
 // Вариант браузера в localStorage, как у досье; контроль = общий шаг минус шаг с «_b».
-var TZBAR_SHARE = 0.5;
+// 11.12.2026: закрыт в пользу полосы. 07–10.12 тарифы открыли 41 против 16 на равное число
+// результатов (p≈0.001), выбрали тариф 8 против 3. Теперь полоса у всех.
 function tzBarOn() {
-  try {
-    var v = localStorage.getItem("fm-tzbar");
-    if (v !== "1" && v !== "0") { v = Math.random() < TZBAR_SHARE ? "1" : "0"; localStorage.setItem("fm-tzbar", v); }
-    return v === "1";
-  } catch (e) { return false; }
+  return true;
 }
-function tzStep(step) { fmStep(step); if (tzBarOn()) fmStep(step + "_b"); if (tzLockOn()) fmStep(step + "_l"); }
+function tzStep(step) { fmStep(step); if (tzLockOn()) fmStep(step + "_l"); }   // «_b» больше не пишем: полоса у всех
 // A/B 50/50 (11.12.2026): после разбора тариф выбирали <1% — шесть закрытых категорий просто
 // пропадали с экрана. Варианту показываем их строками: настоящая полоса и первая цифра «7.?»,
 // пояснение под замком. Оценки и так приходят в бесплатном ответе (teaserCut режет только текст).
@@ -5094,14 +5091,13 @@ function dossierTag() { try { var v = localStorage.getItem("fm-dossier"); return
    Гость потом привязывает Telegram — покупки переезжают (mergeGuest в воркере). Мини-апп не
    участвует: там входа нет. Решать по покупкам на 100 гейтов (src :g1/:g0 в translog) и по
    подпискам на канал. Шаги gp_show / gp_pay / auth_ok_g / gp_link. */
-var GUESTPAY_SHARE = 0.5;
+// 11.12.2026: A/B закрыт в пользу оплаты без Telegram, вход стал необязательным для всех.
+// 07–10.12: покупок 12 на 699 гейтов против 3 на 827 (p≈0.01); цена — вход 34% против 57%.
+// Метку держим «1», чтобы :g0 в translog не путал старых посетителей с контролем.
 function guestPayOn() {
   if (TG_MINI) return false;
-  try {
-    var v = localStorage.getItem("fm-guestpay");
-    if (v !== "1" && v !== "0") { v = Math.random() < GUESTPAY_SHARE ? "1" : "0"; localStorage.setItem("fm-guestpay", v); }
-    return v === "1";
-  } catch (e) { return false; }
+  try { localStorage.setItem("fm-guestpay", "1"); } catch (e) {}
+  return true;
 }
 function guestTag() { try { var v = localStorage.getItem("fm-guestpay"); return v === "1" || v === "0" ? ":g" + v : ""; } catch (e) { return ""; } }
 function guestPaySeen() { try { return sessionStorage.getItem("fm-gp-seen") === "1"; } catch (e) { return false; } }
