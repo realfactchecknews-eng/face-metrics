@@ -18,10 +18,13 @@ const req = (x) => ({ json: async () => { if (x === 'bad') throw new Error('bad'
 assert.equal((await funnelHit(req({ step: 'visit' }), env)).status, 204);
 await funnelHit(req({ step: 'visit' }), env);
 await funnelHit(req({ step: 'result' }), env);
-assert.equal(store.size, 2, 'на два шага два ключа');
+// С 11.12 у visit есть ещё ключ источника fnsrc: (без кода — other, так шлют старые app.js).
+const fnKeys = () => [...store.keys()].filter((k) => k.startsWith('fn:'));
+assert.equal(fnKeys().length, 2, 'на два шага два ключа');
+assert.deepEqual(JSON.parse(store.get([...store.keys()].find((k) => k.startsWith('fnsrc:')))), { other: 2 });
 assert.equal([...store].find(([k]) => k.endsWith(':visit'))[1], '2', 'повтор прибавляется');
 for (const x of [{ step: 'hack' }, { step: '__proto__' }, {}, 'bad']) await funnelHit(req(x), env);
-assert.equal(store.size, 2, 'неизвестный шаг и мусор ключей не создают');
+assert.equal(store.size, 3, 'неизвестный шаг и мусор ключей не создают');
 
 // Ошибки по кодам: известный код считается как есть, произвольная строка — как other.
 for (const code of ['E-REF', 'E-REF', 'H502', 'x'.repeat(500)]) await funnelHit(req({ step: 'ai_fail', code }), env);

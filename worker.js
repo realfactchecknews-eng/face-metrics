@@ -6846,6 +6846,8 @@ const FUNNEL_FAIL_CODE = /^(E-[A-Z]{2,4}|E-\d{3}|H\d{3}|NET|JS|auth|sub|limit|ip
 const FUNNEL_CODED = {
   ai_fail: ['fnerr', FUNNEL_FAIL_CODE],
   scan_fail: ['fnscan', /^(NOFACE|MP|DETECT|LEFTLOAD|LEFT|JS)$/],
+  // Источник захода (11.12.2026, visitSource в app.js). Чужой мусор уходит в other.
+  visit: ['fnsrc', /^(direct|tg|mini(_ads_[a-z0-9_]{1,20})?|yandex|google|search|tiktok|vk|youtube|insta|utm_[a-z0-9_]{1,24}|art_[a-z0-9_-]{1,30}|ref_[a-z0-9.-]{1,40})$/],
 };
 
 async function funnelHit(request, env) {
@@ -6882,9 +6884,10 @@ async function funnelText(env, days) {
     }
     return Object.entries(errs).sort((x, y) => y[1] - x[1]).map(([c, n]) => `${c} ${n}`).join(', ');
   };
-  const errLine = await codeLine('fnerr'), scanLine = await codeLine('fnscan');
+  const errLine = await codeLine('fnerr'), scanLine = await codeLine('fnscan'), srcLine = await codeLine('fnsrc');
   return `📊 Воронка сайта, дней: ${days} (UTC, сессии, цифры ориентировочные)\n\n`
     + lines.map((l) => `${l.label}: ${l.n}${visits ? ` (${Math.round(l.n / visits * 100)}%)` : ''}`).join('\n')
+    + (srcLine ? `\n\nОткуда пришли (с 11.12): ${srcLine}` : '')
     + (errLine ? `\n\nОшибки по кодам: ${errLine}` : '')
     + (scanLine ? `\nСрывы скана: ${scanLine}` : '');
 }

@@ -642,8 +642,27 @@ function runIntro() {
   function afterJump() { jumpToAnalysis(); if (getAccount()) resumeSavedAnalysis(); }
 }
 
+// Откуда пришёл человек (11.12.2026): Метрика показывала пустоту при живых покупках, а когда
+// трафик сел на 17%, сказать, какой источник просел, было нечем. Код уходит с шагом visit,
+// воркер копит его в fnsrc:{день}, отчёт — /funnel. Новые значения добавлять и в регулярку воркера.
+function visitSource() {
+  if (TG_MINI) return "mini" + (/^ads_[a-z0-9_]{1,20}$/i.test(TG_MINI.start || "") ? "_" + TG_MINI.start.toLowerCase() : "");
+  var u = /[?&]utm_source=([^&#]+)/.exec(location.search);
+  if (u) { try { u = decodeURIComponent(u[1]); } catch (e) { u = u[1]; } return "utm_" + u.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 24); }
+  var h = "", p = "";
+  try { var r = new URL(document.referrer); h = r.hostname.replace(/^www\./, ""); p = r.pathname; } catch (e) {}
+  if (!h) return isTgInAppBrowser() ? "tg" : "direct";
+  if (h === location.hostname) return "art_" + (p.replace(/^\/|\.html$/g, "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 30) || "index");
+  var known = [[/(^|\.)(yandex\.[a-z]+|ya\.ru)$/, "yandex"], [/(^|\.)google\.[a-z.]+$/, "google"],
+    [/(^|\.)(t\.me|telegram\.org)$/, "tg"], [/(^|\.)tiktok\.com$/, "tiktok"], [/(^|\.)vk\.(com|ru)$/, "vk"],
+    [/(^|\.)(youtube\.com|youtu\.be)$/, "youtube"], [/(^|\.)instagram\.com$/, "insta"],
+    [/(^|\.)(bing\.com|duckduckgo\.com|go\.mail\.ru|search\.brave\.com)$/, "search"]];
+  for (var i = 0; i < known.length; i++) if (known[i][0].test(h)) return known[i][1];
+  return "ref_" + h.replace(/[^a-z0-9.-]/g, "").slice(0, 40);
+}
+
 window.addEventListener("DOMContentLoaded", function() {
-  fmStep("visit");
+  fmStep("visit", visitSource());
   apiProbe();
   runIntro();
   var beginBtn = document.getElementById("beginBtn");
