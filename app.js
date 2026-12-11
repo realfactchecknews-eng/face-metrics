@@ -139,11 +139,11 @@ var I18N = {
     meshTitle: "Face mesh · 478 points",
     demoEyebrow: "Sample breakdown",
     demoTitle: "Here is what you get",
-    demoL1: "Free, once a week: PSL score from 0 to 8, tier, two categories and 5 measures on your 3D mesh",
+    demoL1: "Free once a week via Telegram: PSL score from 0 to 8, tier, two categories and measures on your 3D mesh",
     demoL2: "Full report: all 8 categories, recommendations and 10 measures",
     demoNote: "The sample is MediaPipe's reference face model, an averaged synthetic face. Your photo is not stored.",
     demoCta: "Upload your photo",
-    meshNote: "Drag to turn, pinch to zoom. Computed on your device, the photo goes nowhere.",
+    meshNote: "Drag to turn, pinch to zoom. The mesh is computed on your device; for the score the photo goes to the AI and is not stored.",
     pwGeoAbove: "above average", pwGeoNear: "near average", pwGeoBelow: "below average",
     pwLoginBtn: TG_IC + " Log in with Telegram",
     gpSub: "See it now with no sign-up, or get it free through Telegram.",
@@ -152,7 +152,9 @@ var I18N = {
     gpFree: TG_IC + " Free via Telegram",
     gpFreeHint: "Log in and subscribe to the channel — 1 free analysis a week",
     gpPayTitle: "Pick a package",
-    gpPaySub: "No sign-up. Analyses stay in this browser — link Telegram later so you don't lose them.",
+    gpPaySub: "1 analysis = PSL score, tier, all 8 categories and tips for this photo, right after payment. No sign-up: the report stays in this browser.",
+    pwTrust: "Card and SBP go through Lava.top. Paid but the report didn't open? Message @FaceRateSupport_bot and we'll credit it or refund you.",
+    gpFreeShort: TG_IC + " Free via Telegram instead",
     guestName: "Guest", linkTg: TG_IC + " Link Telegram", chipGuest: "no Telegram",
     pwSubTitle: "Unlock your result for free",
     pwSubSub: "Subscribing to our channel gives you 1 free analysis every week.",
@@ -300,11 +302,11 @@ var I18N = {
     meshTitle: "Сетка лица · 478 точек",
     demoEyebrow: "Пример разбора",
     demoTitle: "Вот что ты получишь",
-    demoL1: "Бесплатно раз в неделю: балл PSL от 0 до 8, тир, две категории и 5 замеров на твоей 3D-сетке",
+    demoL1: "Бесплатно раз в неделю через Telegram: балл PSL от 0 до 8, тир, две категории и замеры на твоей 3D-сетке",
     demoL2: "В полном отчёте: все 8 категорий, рекомендации и 10 замеров",
     demoNote: "На примере — эталонная модель лица MediaPipe, усреднённое синтетическое лицо. Твоё фото не сохраняется.",
     demoCta: "Загрузить своё фото",
-    meshNote: "Крути пальцем, щипком приближай. Посчитано на твоём устройстве, фото никуда не уходит.",
+    meshNote: "Крути пальцем, щипком приближай. Сетка посчитана на твоём устройстве, для балла фото уходит в ИИ и нигде не хранится.",
     pwGeoAbove: "выше среднего", pwGeoNear: "около среднего", pwGeoBelow: "ниже среднего",
     pwLoginBtn: TG_IC + " Войти через Telegram",
     gpSub: "Узнай прямо сейчас без регистрации или получи бесплатно через Telegram.",
@@ -313,7 +315,9 @@ var I18N = {
     gpFree: TG_IC + " Бесплатно через Telegram",
     gpFreeHint: "Вход и подписка на канал — 1 бесплатный анализ в неделю",
     gpPayTitle: "Выбери пакет",
-    gpPaySub: "Без регистрации. Анализы хранятся в этом браузере — привяжи Telegram, чтобы не потерять.",
+    gpPaySub: "1 анализ — это балл PSL, тир, все 8 категорий и советы для этого фото сразу после оплаты. Без регистрации, разбор сохранится в этом браузере.",
+    pwTrust: "Карта и СБП — через Lava.top. Оплатил, а разбор не открылся — напиши в @FaceRateSupport_bot: зачислим или вернём деньги.",
+    gpFreeShort: TG_IC + " Лучше бесплатно через Telegram",
     guestName: "Гость", linkTg: TG_IC + " Привязать Telegram", chipGuest: "без Telegram",
     pwSubTitle: "Открой результат бесплатно",
     pwSubSub: "Подписка на наш канал даёт 1 бесплатный анализ каждую неделю.",
@@ -4793,6 +4797,7 @@ function renderGateGeo() {
 }
 
 var _pwSubSeen = false; // видел гейт подписки — значит подписка после него считается шагом sub_ok
+var _pwAllPacks = false;
 function showPaywall(state, st, mode) {
   if (state === "sub") _pwSubSeen = true;
   _pwMode = state === "pay" ? (mode || null) : null;
@@ -4904,6 +4909,11 @@ function showPaywall(state, st, mode) {
         btn(methodNames[m] + " — " + was + " " + payPrice(id, p, m) + unitOf(m), "pw-btn pw-btn-main", function (b) { buyPack(id, b, m); });
       });
       if (home !== renderPro) btn(t("pwBack"), "pw-btn pw-btn-ghost", function(){ home(); });
+      if (avail.indexOf("rub") >= 0 || avail.indexOf("sbp") >= 0) {
+        var trust = document.createElement("p");
+        trust.className = "gate-hint pw-tz-note"; trust.textContent = t("pwTrust");
+        actions.appendChild(trust);
+      }
     }
     // Шаг 1: тарифы с ценой в валюте витрины.
     function packBtn(id) {
@@ -4918,7 +4928,7 @@ function showPaywall(state, st, mode) {
       if (onSale) was = " <s class='pw-was'>" + oldPrice + unit + "</s>";
       if (payPrice(id, p, method) < rawPrice(p, method)) { was = " <s class='pw-was'>" + rawPrice(p, method) + unit + "</s>"; onSale = true; }
       // «Хит скидки» — только если этот тариф ДЕЙСТВИТЕЛЬНО подешевел.
-      var top = id === "m1" ? (" <i class='pw-hit'>" + (onSale ? "🔥 хит скидки" : "top") + "</i>") : "";
+      var top = id === "m1" ? (" <i class='pw-hit'>" + (onSale ? "🔥 хит скидки" : lang() === "ru" ? "хит" : "top") + "</i>") : "";
       // Якорь на 5 анализов: цена за анализ видна у пятёрки, иначе разница не читается.
       var per = "";
       if (PACK_UNITS[id]) {
@@ -4949,7 +4959,11 @@ function showPaywall(state, st, mode) {
         if (one5 < one1) sub.textContent = t("pwRepeat").replace("{a}", one5 + u0).replace("{b}", one1 + u0);
         packBtn("p5"); packBtn("p1");
       } else { packBtn("p1"); packBtn("p5"); }
-      packBtn("h1"); packBtn("d1"); packBtn("m1"); packBtn("gpdf");
+      // 11.12.2026: гостю на первой покупке два тарифа (агент-покупатель: безлимит на месяц
+      // рядом с «1 анализ» только сбивает), остальное по ссылке; бесплатный путь не пропадает.
+      if (guest && !_pwAllPacks) btn(t("tzOther"), "pw-btn pw-btn-ghost", function(){ _pwAllPacks = true; renderList(); });
+      else { packBtn("h1"); packBtn("d1"); packBtn("m1"); packBtn("gpdf"); }
+      if (guest) btn(t("gpFreeShort"), "pw-btn pw-btn-ghost", function(b){ startTgLogin(b); });
       paidBtn();
     }
     // Экран «Полный разбор этого фото» (21.11.2026): человек нажал «Открыть полный разбор»,

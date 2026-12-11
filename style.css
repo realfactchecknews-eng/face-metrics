@@ -545,7 +545,7 @@ main {
 /* == UPLOAD SECTION == */
 #uploadSection {
   opacity: 0;
-  animation: uploadFadeIn 0.6s ease 0.3s forwards;
+  animation: uploadFadeIn 0.25s ease forwards;   /* было 0.6s + 0.3s задержки: на телефоне читалось как зависание (11.12.2026) */
 }
 @keyframes uploadFadeIn {
   from { opacity: 0; }
@@ -1579,6 +1579,8 @@ canvas {
 /* Кнопка звука появляется после входа в меню; держим её поверх меню/вьюх */
 .mute-btn { opacity: 0; pointer-events: none; z-index: 2600; transition: opacity .6s ease, border-color .15s, transform .15s; }
 body.entered .mute-btn { opacity: 1; pointer-events: auto; }
+/* Поверх кассы кнопки звука и языка закрывали тарифы на телефоне (11.12.2026). */
+body:has(#paywall:not(.hidden)) .mute-btn { opacity: 0; pointer-events: none; }
 
 /* ───── Баннер прошлого результата: кнопки ───── */
 .lrb-cta { margin-left: auto; font-size: 0.82rem; color: var(--accent); }
