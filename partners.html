@@ -175,9 +175,9 @@
 
   /* Идеи роликов и готовые тексты */
   .ideas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-  .idea { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 22px; display: grid; gap: 8px; min-width: 0; }
-  .idea .em { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); color: var(--accent-hi); }
-  .idea .em .ic { width: 24px; height: 24px; }
+  .idea { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 22px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+  .idea .em { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; margin-bottom: 6px; background: rgba(196,164,107,0.06); border: 1px solid var(--line); color: var(--accent-hi); }
+  .idea .em .ic { width: 28px; height: 28px; }
   .idea p { color: #cfc7ba; font-size: 0.95rem; }
   @media (max-width: 700px) { .ideas { grid-template-columns: minmax(0, 1fr); } }
   .texts { display: grid; gap: 14px; }
