@@ -4274,11 +4274,13 @@ function mediaMenuKb(isAdmin) {
     [{ text: '🔑 Привязать код', callback_data: 'claim' }],
     [{ text: '➕ Создать промокод', callback_data: 'newpromo' }],
     [{ text: '📊 Моя статистика', callback_data: 'mystats' }],
+    [{ text: '🎬 Мои публикации', callback_data: 'pubs' }],
     [{ text: '💸 Запросить вывод', callback_data: 'withdraw' }],
   ];
   if (isAdmin) {
     rows.push([{ text: '📋 Все рефералки', callback_data: 'alladmin' }]);
     rows.push([{ text: '💳 Заявки на вывод', callback_data: 'payoutqueue' }]);
+    rows.push([{ text: '🎬 Публикации на проверке', callback_data: 'pubqueue' }]);
   }
   return { inline_keyboard: rows };
 }
@@ -4362,6 +4364,93 @@ async function partnerFinish(env, tgid, username, a) {
   }
   return code;
 }
+// ─── Публикации партнёров (11.12.2026) ───
+// Партнёр присылает ссылку на пост/ролик про FaceRate → карточка админам с кнопками наград. Каждая
+// ступень выдаётся по одному разу на публикацию и ТОЛЬКО после ручного подтверждения админа: просмотры
+// мы не видим, проверяет человек. Просмотры выросли — партнёр жмёт «📈», карточка приходит снова.
+// pubs:{tgid} — его публикации [{id,url,ts,got:[ступени],no,ping}], pubq — очередь на проверку
+// [{tgid,id}], pubseen:{ссылка} — одну ссылку не засчитать дважды (и двум партнёрам).
+const PUB_TIERS = [
+  ['post', 'публикация', 'credits', 1, '1 анализ'],
+  ['1k', '1 000+ просмотров', 'credits', 5, '5 анализов'],
+  ['10k', '10 000+ просмотров', 'pro', 0, 'Pro-разбор'],
+  ['25k', '25 000+ просмотров', 'guide', 0, 'гайд с ведением'],
+];
+const PUB_PENDING_MAX = 5;   // столько публикаций одного партнёра может ждать проверки сразу
+function pubKeyOf(url) {
+  try {
+    const u = new URL(url);
+    const v = u.searchParams.get('v');
+    return (u.hostname.replace(/^(www|m|vm|vt)\./, '') + u.pathname.replace(/\/+$/, '') + (v ? '?v=' + v : '')).toLowerCase().slice(0, 300);
+  } catch { return null; }
+}
+async function pubsOf(env, tgid) { return getList(env, `pubs:${tgid}`); }
+function pubStatus(p) {
+  if (p.no) return '❌ не засчитана';
+  const got = PUB_TIERS.filter((t) => (p.got || []).includes(t[0])).map((t) => t[4]);
+  return got.length ? '🎁 ' + got.join(', ') : '⏳ на проверке';
+}
+async function pubsText(env, tgid) {
+  const list = await pubsOf(env, tgid);
+  const rules = '🎬 Публикации\n\nКидай сюда ссылки на свои посты и ролики про FaceRate с твоей ссылкой или промокодом. За каждую:\n'
+    + PUB_TIERS.map((t) => `• ${t[1]}: ${t[4]}`).join('\n')
+    + '\n\nНаграду выдаём после ручной проверки. Набрал просмотры — жми «📈» у публикации, проверим снова. Анализы и разборы падают на тот же Telegram-аккаунт на facerate.ru.';
+  if (!list.length) return rules + '\n\nПока ни одной публикации.';
+  return rules + '\n\n' + list.slice(0, 10).map((p, i) => `${i + 1}. ${p.url}\n${pubStatus(p)}`).join('\n\n');
+}
+function pubsKb(list) {
+  const rows = [[{ text: '➕ Добавить публикацию', callback_data: 'pubadd' }]];
+  list.slice(0, 10).forEach((p, i) => {
+    if (!p.no && (p.got || []).length < PUB_TIERS.length) rows.push([{ text: `📈 Просмотры выросли: №${i + 1}`, callback_data: `pubping:${p.id}` }]);
+  });
+  rows.push([{ text: '← Меню', callback_data: 'menu' }]);
+  return { inline_keyboard: rows };
+}
+async function pubCard(env, tgid, id) {
+  const p = (await pubsOf(env, tgid)).find((x) => x.id === id);
+  if (!p) return null;
+  const a = await partnerApp(env, tgid);
+  const who = a?.username ? '@' + escHtml(a.username) : `<a href="tg://user?id=${tgid}">id ${tgid}</a>`;
+  const text = `🎬 Публикация партнёра ${who}${a ? ` (код <b>${escHtml(a.code)}</b>, ${escHtml(a.net)})` : ''}\n\n${escHtml(p.url)}\n\nСейчас: ${pubStatus(p)}\n\nПроверь сам и выбери, что засчитать. Партнёру уйдёт сообщение.`;
+  const rows = PUB_TIERS.filter((t) => !(p.got || []).includes(t[0]) && !p.no)
+    .map((t) => [{ text: `✅ ${t[1]} → ${t[4]}`, callback_data: `pubok:${tgid}:${id}:${t[0]}` }]);
+  rows.push([{ text: '⏳ Пока рано', callback_data: `pubwait:${tgid}:${id}` }, { text: '❌ Не засчитывать', callback_data: `pubno:${tgid}:${id}` }]);
+  return { text, kb: { inline_keyboard: rows } };
+}
+async function pubQueueRemove(env, tgid, id) {
+  await putList(env, 'pubq', (await getList(env, 'pubq')).filter((q) => !(q.tgid === tgid && q.id === id)));
+}
+async function pubNotify(env, tgid, id) {
+  const q = await getList(env, 'pubq');
+  if (!q.some((x) => x.tgid === tgid && x.id === id)) { q.push({ tgid, id, ts: Date.now() }); await putList(env, 'pubq', q.slice(-200)); }
+  const card = await pubCard(env, tgid, id);
+  if (!card) return;
+  for (const adminId of adminIds(env)) {
+    await mediaApi(env, 'sendMessage', { chat_id: adminId, parse_mode: 'HTML', text: card.text, reply_markup: card.kb, disable_web_page_preview: true });
+  }
+}
+// Админ нажал ступень. Повторное нажатие (вторая карточка, второй админ) ничего не выдаёт.
+async function pubGrant(env, tgid, id, tier) {
+  const t = PUB_TIERS.find((x) => x[0] === tier);
+  const list = await pubsOf(env, tgid);
+  const p = list.find((x) => x.id === id);
+  if (!t || !p) return { text: 'Публикация не найдена.' };
+  if (p.no) return { text: 'Эта публикация уже отклонена.' };
+  if ((p.got || []).includes(tier)) return { text: `Уже выдано: ${t[4]}.` };
+  p.got = [...(p.got || []), tier];
+  await putList(env, `pubs:${tgid}`, list);
+  if (t[2] === 'credits') {
+    const cur = parseInt(await env.RATE_LIMIT.get(`credits:${tgid}`) || '0', 10);
+    await env.RATE_LIMIT.put(`credits:${tgid}`, String(cur + t[3]));
+  } else {
+    await grantPack(env, tgid, PACKS[t[2]], 'ru');
+  }
+  if (PUB_TIERS.every((x) => p.got.includes(x[0]))) await pubQueueRemove(env, tgid, id);
+  await mediaApi(env, 'sendMessage', { chat_id: tgid, disable_web_page_preview: true,
+    text: `🎁 За публикацию ${p.url}\n${t[1]}: начислено ${t[4]}.${t[2] === 'guide' ? ' Гайд пришлёт @faceratepay_bot, если ты его запускал.' : ''}\n\nЗабрать на facerate.ru или в @faceratepay_bot с этим же Telegram.` });
+  return { text: `✅ Выдано: ${t[4]}.` };
+}
+
 async function partnerTalk(env, tgid, username) {
   if (await env.RATE_LIMIT.get(`medtalk:${tgid}`)) return false;
   await env.RATE_LIMIT.put(`medtalk:${tgid}`, '1', { expirationTtl: 6 * 3600 });
@@ -4407,6 +4496,7 @@ async function mediaWebhook(request, env) {
     await mediaApi(env, 'answerCallbackQuery', { callback_query_id: cq.id });
     // Ушёл из анкеты в другую кнопку — иначе следующий его текст (код, сумма) съест анкета.
     if (data !== 'apply' && !data.startsWith('apnet:')) await env.RATE_LIMIT.delete(`medapply:${tgid}`);
+    if (data !== 'pubadd') await env.RATE_LIMIT.delete(`medpubwait:${tgid}`);
     if (data === 'apply') {
       await partnerStart(env, tgid, reply);
     } else if (data.startsWith('apnet:')) {
@@ -4492,6 +4582,50 @@ async function mediaWebhook(request, env) {
       await reply(rt, kb);
     } else if (data.startsWith('refview:') && isAdmin) {
       await reply(await refDetailText(env, data.slice(8)), { inline_keyboard: [[{ text: '← Все рефералки', callback_data: 'alladmin' }]] }, { parse_mode: 'HTML' });
+    } else if (data === 'pubs') {
+      await reply(await pubsText(env, tgid), pubsKb(await pubsOf(env, tgid)), { disable_web_page_preview: true });
+    } else if (data === 'pubadd') {
+      if (!(await partnerApp(env, tgid)) && !(await ownedCodes(env, tgid)).length) {
+        await reply('Сначала стань партнёром: получишь свою ссылку и промокод, их и ставь в публикации.', mediaMenuKb(isAdmin));
+      } else {
+        await env.RATE_LIMIT.put(`medpubwait:${tgid}`, '1', { expirationTtl: 600 });
+        await reply('Пришли ссылку на пост или ролик одним сообщением (https://…).');
+      }
+    } else if (data.startsWith('pubping:')) {
+      const id = data.slice(8);
+      const list = await pubsOf(env, tgid);
+      const p = list.find((x) => x.id === id);
+      if (!p || p.no || (p.got || []).length >= PUB_TIERS.length) {
+        await reply('По этой публикации проверять больше нечего.', pubsKb(list));
+      } else if (p.ping && Date.now() - p.ping < 12 * 3600e3) {
+        await reply('Уже отправили на проверку, посмотрим в ближайшее время. Повторно можно через 12 часов.', pubsKb(list));
+      } else {
+        p.ping = Date.now(); await putList(env, `pubs:${tgid}`, list);
+        await pubNotify(env, tgid, id);
+        await reply('📈 Отправили на проверку. Как подтвердим — придёт сообщение.', pubsKb(list));
+      }
+    } else if (data === 'pubqueue' && isAdmin) {
+      const q = await getList(env, 'pubq');
+      if (!q.length) { await reply('Очередь пуста.', mediaMenuKb(isAdmin)); return new Response('ok'); }
+      const rows = q.slice(0, 15).map((x, i) => [{ text: `${i + 1}. id ${x.tgid} · ${new Date(x.ts + 3 * 3600e3).toISOString().slice(5, 16).replace('T', ' ')}`, callback_data: `pubcard:${x.tgid}:${x.id}` }]);
+      rows.push([{ text: '← Меню', callback_data: 'menu' }]);
+      await reply(`🎬 На проверке: ${q.length}`, { inline_keyboard: rows });
+    } else if (/^pub(card|ok|no|wait):/.test(data) && isAdmin) {
+      const [kind, ptg, pid, tier] = data.split(':');
+      let note = '';
+      if (kind === 'pubok') note = (await pubGrant(env, ptg, pid, tier)).text;
+      if (kind === 'pubwait') { await pubQueueRemove(env, ptg, pid); note = '⏳ Убрал из очереди, партнёр сможет прислать снова через «📈».'; }
+      if (kind === 'pubno') {
+        const list = await pubsOf(env, ptg); const p = list.find((x) => x.id === pid);
+        if (p && !p.no) {
+          p.no = true; await putList(env, `pubs:${ptg}`, list); await pubQueueRemove(env, ptg, pid);
+          await mediaApi(env, 'sendMessage', { chat_id: ptg, disable_web_page_preview: true, text: `Публикацию ${p.url} не засчитали. Если это ошибка, жми «💬 Обсудить условия».` });
+        }
+        note = '❌ Не засчитана.';
+      }
+      const card = await pubCard(env, ptg, pid);
+      if (!card) await reply(note || 'Публикация не найдена.', mediaMenuKb(isAdmin));
+      else await reply((note ? note + '\n\n' : '') + card.text, card.kb, { parse_mode: 'HTML', disable_web_page_preview: true });
     } else if (data === 'menu') {
       await reply('👋 Меню:', mediaMenuKb(isAdmin));
     }
@@ -4542,6 +4676,25 @@ async function mediaWebhook(request, env) {
     if (await partnerApp(env, tgid)) { const ex = await partnerApp(env, tgid); await send(partnerKitText(env, ex.code), mediaMenuKb(isAdmin)); return new Response('ok'); }
     const code = await partnerFinish(env, tgid, msg.from.username, a);
     await send(partnerKitText(env, code), mediaMenuKb(isAdmin));
+    return new Response('ok');
+  }
+
+  if (text && !text.startsWith('/') && await env.RATE_LIMIT.get(`medpubwait:${tgid}`)) {
+    await env.RATE_LIMIT.delete(`medpubwait:${tgid}`);
+    const url = (text.match(/https?:\/\/\S+/) || [''])[0].slice(0, 300);
+    const key = url && pubKeyOf(url);
+    const list = await pubsOf(env, tgid);
+    const back = { inline_keyboard: [[{ text: '🎬 Мои публикации', callback_data: 'pubs' }]] };
+    if (!key) { await send('Нужна ссылка вида https://… Жми «➕ Добавить публикацию» и пришли ещё раз.', back); return new Response('ok'); }
+    if (await env.RATE_LIMIT.get(`pubseen:${key}`)) { await send('Эта публикация уже есть в списке.', back); return new Response('ok'); }
+    const pending = (await getList(env, 'pubq')).filter((q) => q.tgid === tgid).length;
+    if (pending >= PUB_PENDING_MAX) { await send(`На проверке уже ${pending} публикаций, дождись ответа по ним.`, back); return new Response('ok'); }
+    const id = crypto.randomUUID().slice(0, 6);
+    list.unshift({ id, url, ts: Date.now(), got: [] });
+    await putList(env, `pubs:${tgid}`, list.slice(0, 30));
+    await env.RATE_LIMIT.put(`pubseen:${key}`, tgid);
+    await pubNotify(env, tgid, id);
+    await send('✅ Приняли, отправили на проверку. Как подтвердим, придёт сообщение с наградой.', back);
     return new Response('ok');
   }
 
