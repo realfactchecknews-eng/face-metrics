@@ -6836,6 +6836,8 @@ const FUNNEL_STEPS = [
   ['pro_up_pick', 'Выбрали доплату до Pro'], ['pro_open', 'Открыли Pro-разбор'],
   ['gp_show', 'Гейт с покупкой без TG'], ['gp_pay', 'Выбрали «без Telegram»'], ['auth_ok_g', 'Вошли через TG (вариант)'],
   ['gp_link', 'Гость привязал Telegram'],
+  // 11.12.2026: статьи. В список шагов отчёта не входит (не доля визитов главной), свой блок ниже.
+  ['art_view', 'Открыли статью'],
 ];
 
 // Коды ошибок анализа: E-* от воркера (explainAiError, E-REF, E-LEN), отказы до модели
@@ -6843,11 +6845,14 @@ const FUNNEL_STEPS = [
 // открыт, и произвольная строка не должна плодить ключи.
 const FUNNEL_FAIL_CODE = /^(E-[A-Z]{2,4}|E-\d{3}|H\d{3}|NET|JS|auth|sub|limit|ip|global|img|bad|server)$/;
 // Шаги с кодом причины: ключ KV на день и допустимые коды (остальное — other).
+const FUNNEL_SRC = 'direct|tg|mini(_ads_[a-z0-9_]{1,20})?|yandex|google|search|tiktok|vk|youtube|insta|utm_[a-z0-9_]{1,24}|art_[a-z0-9_-]{1,30}|ref_[a-z0-9.-]{1,40}';
 const FUNNEL_CODED = {
   ai_fail: ['fnerr', FUNNEL_FAIL_CODE],
   scan_fail: ['fnscan', /^(NOFACE|MP|DETECT|LEFTLOAD|LEFT|JS)$/],
-  // Источник захода (11.12.2026, visitSource в app.js). Чужой мусор уходит в other.
-  visit: ['fnsrc', /^(direct|tg|mini(_ads_[a-z0-9_]{1,20})?|yandex|google|search|tiktok|vk|youtube|insta|utm_[a-z0-9_]{1,24}|art_[a-z0-9_-]{1,30}|ref_[a-z0-9.-]{1,40})$/],
+  // Источник захода (11.12.2026, fmVisitSource в visit.js). Чужой мусор уходит в other.
+  visit: ['fnsrc', new RegExp(`^(${FUNNEL_SRC})$`)],
+  // Открытие статьи: «страница:источник» (visit.js с data-art).
+  art_view: ['fnart', new RegExp(`^[a-z0-9_-]{1,30}:(${FUNNEL_SRC})$`)],
 };
 
 async function funnelHit(request, env) {
@@ -6872,7 +6877,7 @@ async function funnelHit(request, env) {
 
 async function funnelText(env, days) {
   const dates = Array.from({ length: days }, (_, i) => new Date(Date.now() - i * 864e5).toISOString().slice(0, 10));
-  const lines = await Promise.all(FUNNEL_STEPS.map(async ([id, label]) => {
+  const lines = await Promise.all(FUNNEL_STEPS.filter(([id]) => id !== 'art_view').map(async ([id, label]) => {
     const vals = await Promise.all(dates.map((d) => env.RATE_LIMIT.get(`fn:${d}:${id}`)));
     return { label, n: vals.reduce((sum, v) => sum + (parseInt(v || '0', 10)), 0) };
   }));
@@ -6885,9 +6890,22 @@ async function funnelText(env, days) {
     return Object.entries(errs).sort((x, y) => y[1] - x[1]).map(([c, n]) => `${c} ${n}`).join(', ');
   };
   const errLine = await codeLine('fnerr'), scanLine = await codeLine('fnscan'), srcLine = await codeLine('fnsrc');
+  // Статьи: «страница:источник» → итоги по страницам и по источникам.
+  const art = { page: {}, src: {} };
+  for (const raw of await Promise.all(dates.map((d) => env.RATE_LIMIT.get(`fnart:${d}`)))) {
+    try {
+      for (const [c, n] of Object.entries(JSON.parse(raw || '{}'))) {
+        const [pg, sr] = c === 'other' ? ['other', 'other'] : c.split(':');
+        art.page[pg] = (art.page[pg] || 0) + n; art.src[sr] = (art.src[sr] || 0) + n;
+      }
+    } catch { /* пропускаем */ }
+  }
+  const top = (o) => Object.entries(o).sort((x, y) => y[1] - x[1]).map(([c, n]) => `${c} ${n}`).join(', ');
+  const artTotal = Object.values(art.page).reduce((a, b) => a + b, 0);
   return `📊 Воронка сайта, дней: ${days} (UTC, сессии, цифры ориентировочные)\n\n`
     + lines.map((l) => `${l.label}: ${l.n}${visits ? ` (${Math.round(l.n / visits * 100)}%)` : ''}`).join('\n')
     + (srcLine ? `\n\nОткуда пришли (с 11.12): ${srcLine}` : '')
+    + (artTotal ? `\n\nСтатьи, открытий ${artTotal}: ${top(art.page)}\nНа статьи пришли из: ${top(art.src)}` : '')
     + (errLine ? `\n\nОшибки по кодам: ${errLine}` : '')
     + (scanLine ? `\nСрывы скана: ${scanLine}` : '');
 }

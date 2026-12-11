@@ -7,6 +7,7 @@ const a = readFileSync('app.js', 'utf8');
 const { funnelHit, funnelText, FUNNEL_STEPS } = new Function('cors',
   w.match(/^const FUNNEL_STEPS = \[[\s\S]*?^\];/m)[0] + '\n' +
   w.match(/^const FUNNEL_FAIL_CODE = .*$/m)[0] + '\n' +
+  w.match(/^const FUNNEL_SRC = .*$/m)[0] + '\n' +
   w.match(/^const FUNNEL_CODED = \{[\s\S]*?^\};/m)[0] + '\n' +
   w.match(/^async function funnelHit[\s\S]*?^\}/m)[0] + '\n' +
   w.match(/^async function funnelText[\s\S]*?^\}/m)[0] +
