@@ -374,7 +374,17 @@ async function chargeQuota(env, q) {
   await env.RATE_LIMIT.put(`g:${today}`, String(g + 1), { expirationTtl: 93600 });
   // Оплаченный полный разбор даёт сутки на доплату до Pro (buyerDiscountPct, proUpgradePct).
   if (q.proUp) await env.RATE_LIMIT.put(`proup:${tgid}`, '1', { expirationTtl: 86400 });
+  await logSpend(env, tgid, { mode, kind: q.kind, cost: mode === 'paid' ? cost : 0, left: creditsLeft, ...(q.cached && { cached: 1 }), ...(cashback && { cashback: 1 }) });
   return { creditsLeft, freeLeft, cashback };
+}
+
+// Журнал списаний человека (с 11.12): на жалобу «списали просто так» раньше было видно только
+// spent: — сколько, но не на что. Последние 30, 90 дней. Смотреть — /spends id в боте оплаты.
+async function logSpend(env, tgid, e) {
+  const key = `spendlog:${tgid}`;
+  const list = await getList(env, key);
+  list.unshift({ ts: Date.now(), ...e });
+  await putList(env, key, list.slice(0, 30), 90 * 86400);
 }
 
 // ─────────────────────────── Анализ ───────────────────────────
@@ -488,6 +498,7 @@ async function analyze(request, env) {
   // Всё, что нужно для списания. Собрано один раз: и путь через модель, и возврат из кэша
   // списывают через chargeQuota() с этим объектом, чтобы расчёт не мог разойтись.
   const q = { mode, tgid, today, credits, subscribed, freeKey, freeUsed, dayKey, dayUsed, unlimUntil,
+    kind: body.compare ? 'duel' : isMeasure ? 'measure' : isTeaser ? 'teaser' : 'report',
     proUp: !body.compare && (mode === 'paid' || mode === 'unlim'), cost };
 
   const imgs = Array.isArray(body.images) && body.images.length
@@ -523,6 +534,7 @@ async function analyze(request, env) {
     if (hit) {
       const seen = parseInt(await env.RATE_LIMIT.get(`gc:${today}`) || '0', 10);
       await env.RATE_LIMIT.put(`gc:${today}`, String(seen + 1), { expirationTtl: 93600 });
+      q.cached = true; // журнал списаний пометит «повтор фото»
       const paid = await chargeQuota(env, q);
       console.log('AI cache hit', JSON.stringify({ tgid, isTeaser, mode, lang: body.lang || 'en' }));
       return json({
@@ -762,6 +774,7 @@ async function analyze(request, env) {
     // Списание после успеха, как у разбора. Остаток перечитываем: оплата могла прийти во время запроса.
     const proLeft = Math.max(0, parseInt(await env.RATE_LIMIT.get(`pro:${tgid}`) || '0', 10) - 1);
     await env.RATE_LIMIT.put(`pro:${tgid}`, String(proLeft));
+    await logSpend(env, tgid, { mode: 'pro', kind: 'pro', cost: 1, left: proLeft });
     if (cacheKey) await env.RATE_LIMIT.put(cacheKey, data.choices[0].message.content, { expirationTtl: 60 * 24 * 3600 });
     console.log('AI ok', JSON.stringify({ pro: true, model, provider: data.provider ?? null, usedBackup, usage: data.usage ?? null }));
     return json({ text: data.choices[0].message.content, mode: 'pro', proLeft });
@@ -2700,6 +2713,22 @@ async function tgWebhook(request, env, ctx) {
     if (!ctx) await job;
     return new Response('ok');
   }
+  // ── Админ: /spends ID — последние списания человека (журнал spendlog:, с 11.12) ──
+  if (text.startsWith('/spends') && await isAdminUser(env, msg.from)) {
+    const id = (text.split(/\s+/)[1] || '').trim();
+    const uid = /^\d{5,}$/.test(id) ? id : await resolveUsername(env, id);
+    const say = async (t) => { await tgApi(env, 'sendMessage', { chat_id: msg.chat.id, text: t }); return new Response('ok'); };
+    if (!uid) return say('Формат: /spends ID или /spends @ник');
+    const list = await getList(env, `spendlog:${uid}`);
+    const KIND = { report: 'разбор', teaser: 'бесплатный', duel: 'дуэль', measure: 'замер', pro: 'Pro' };
+    const MODE = { paid: 'кредиты', free: 'бесплатный', unlim: 'безлимит', holder: 'холдер', pro: 'Pro-кредит', measure: 'замер' };
+    const fmt = (e) => new Date(e.ts + 3 * 3600e3).toISOString().slice(5, 16).replace('T', ' ').replace(/^(\d\d)-(\d\d)/, '$2.$1')
+      + ` ${KIND[e.kind] || e.kind} · ${MODE[e.mode] || e.mode}${e.cost ? ` −${e.cost}` : ''}${e.cached ? ' · повтор фото' : ''}${e.cashback ? ' · +кешбэк' : ''} · ост. ${e.left}`;
+    const [cr, sp] = await Promise.all([env.RATE_LIMIT.get(`credits:${uid}`), env.RATE_LIMIT.get(`spent:${uid}`)]);
+    return say(`Списания ${uid} (МСК, новые сверху), кредитов ${cr || 0}, потрачено всего ${sp || 0}:\n`
+      + (list.length ? list.map(fmt).join('\n') : 'журнал пуст — списаний после 11.12 не было'));
+  }
+
   // ── Админ: /grantuser N @user1 @user2 ... | текст — начислить анализы по @никам ──
   // Для конкурсов в канале: у нас есть ники участников, а tgid нет, и /testgrant просит
   // именно tgid. Telegram id по @нику обычного человека НЕ отдаёт (getChat умеет только
