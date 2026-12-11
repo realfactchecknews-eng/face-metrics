@@ -181,6 +181,7 @@ export default {
       if (path === '/sendcard')   return await sendCard(request, env);
       if (path === '/feedback')   return await submitFeedback(request, env);
       if (path === '/funnel')     return await funnelHit(request, env);
+      if (path === '/challenge')  return await challengeApi(request, env);
       if (path === '/partner-data')  return await partnerData(request, env);
       if (path === '/partner-admin') return await partnerAdmin(request, env);
       if (path === '/bulk-discount-once') return await bulkDiscountStart(request, env, ctx);
@@ -6294,6 +6295,70 @@ async function adminFace(request, env) {
 // ─────────────────────────── Утилиты ───────────────────────────
 function json(obj) { return cors(JSON.stringify(obj), 200, 'application/json'); }
 
+/* ═══════════  ВЫЗОВ ДРУГУ (11.12.2026)  ═══════════
+   Фото не храним: вызов — это балл и восемь оценок (chal:{id}, 30 дней). Друг открывает ссылку,
+   делает свой разбор, сайт сравнивает по категориям, бот пишет автору «принял вызов».
+   Оценки присылает браузер — подделать можно, но ставка только хвастовство; режем диапазоны. */
+const CHAL_KEYS = ['HARMONY', 'ANGULARITY', 'DIMORPHISM', 'SYMMETRY', 'EYES', 'MOUTH', 'NOSE', 'EARS'];
+function chalScores(b) {
+  const p = Math.round(Number(b.psl) * 10) / 10;
+  if (!(p >= 0 && p <= 8)) return null;
+  const c = {};
+  for (const k of CHAL_KEYS) {
+    const v = Math.round(Number(b.cats?.[k]) * 10) / 10;
+    if (!(v >= 0 && v <= 10)) return null;
+    c[k] = v;
+  }
+  return { p, c };
+}
+async function challengeApi(request, env) {
+  if (request.method === 'OPTIONS') return cors('');
+  let b; try { b = await request.json(); } catch { return cors('Bad JSON', 400); }
+  const json = (o, s = 200) => cors(JSON.stringify(o), s, 'application/json');
+  const id = String(b.id || '');
+  if (b.action === 'get') {
+    if (!/^[a-z0-9]{10}$/.test(id)) return json({ error: 'bad id' }, 400);
+    const ch = JSON.parse(await env.RATE_LIMIT.get(`chal:${id}`) || 'null');
+    return ch ? json({ n: ch.n, p: ch.p, c: ch.c }) : json({ error: 'gone' }, 404);
+  }
+  const sess = await getSession(env, b.token);
+  if (!sess) return json({ error: 'auth' }, 401);
+  const sc = chalScores(b);
+  if (!sc) return json({ error: 'bad scores' }, 400);
+  if (b.action === 'make') {
+    const dk = `chalday:${sess.id}:${new Date().toISOString().slice(0, 10)}`;
+    const made = parseInt(await env.RATE_LIMIT.get(dk) || '0', 10);
+    if (made >= 20) return json({ error: 'limit' }, 429);
+    await env.RATE_LIMIT.put(dk, String(made + 1), { expirationTtl: 86400 * 2 });
+    const nid = [...crypto.getRandomValues(new Uint8Array(10))].map((x) => 'abcdefghijklmnopqrstuvwxyz0123456789'[x % 36]).join('');
+    const n = String(sess.first_name || '').replace(/[<>&]/g, '').slice(0, 24);
+    await env.RATE_LIMIT.put(`chal:${nid}`, JSON.stringify({ tg: sess.id, n, ...sc, t: Date.now() }), { expirationTtl: 86400 * 30 });
+    return json({ id: nid });
+  }
+  if (b.action === 'answer') {
+    if (!/^[a-z0-9]{10}$/.test(id)) return json({ error: 'bad id' }, 400);
+    const ch = JSON.parse(await env.RATE_LIMIT.get(`chal:${id}`) || 'null');
+    if (!ch) return json({ error: 'gone' }, 404);
+    if (String(ch.tg) === String(sess.id)) return json({ ok: true, self: true });
+    // Один ответ от человека на вызов — иначе перезалив фото засыпал бы автора сообщениями.
+    const ak = `chalans:${id}:${sess.id}`;
+    if (await env.RATE_LIMIT.get(ak)) return json({ ok: true, dup: true });
+    await env.RATE_LIMIT.put(ak, String(sc.p), { expirationTtl: 86400 * 30 });
+    if (!isGuestId(ch.tg)) {
+      const who = String(sess.first_name || '').replace(/[<>&]/g, '').slice(0, 24) || 'Твой друг';
+      const win = sc.p > ch.p ? 'и обошёл тебя 😬' : sc.p < ch.p ? '— ты победил 🏆' : '— ничья 🤝';
+      await tgApi(env, 'sendMessage', {
+        chat_id: ch.tg,
+        text: `⚔️ ${who} принял твой вызов: <b>${sc.p.toFixed(1)}</b> против твоих <b>${ch.p.toFixed(1)}</b> ${win}\n\nКинь вызов ещё кому-нибудь — кнопка «Вызвать друга» под результатом.`,
+        parse_mode: 'HTML',
+        reply_markup: { inline_keyboard: [[{ text: '🔁 Реванш с новым фото', url: 'https://facerate.ru/?open=analyze&utm_source=telegram&utm_medium=challenge' }]] },
+      });
+    }
+    return json({ ok: true });
+  }
+  return json({ error: 'bad action' }, 400);
+}
+
 function cors(body, status = 200, contentType = 'text/plain') {
   return new Response(body, {
     status,
@@ -7003,6 +7068,8 @@ const FUNNEL_STEPS = [
   ['pro_up_pick', 'Выбрали доплату до Pro'], ['pro_open', 'Открыли Pro-разбор'],
   ['gp_show', 'Гейт с покупкой без TG'], ['gp_pay', 'Выбрали «без Telegram»'], ['auth_ok_g', 'Вошли через TG (вариант)'],
   ['gp_link', 'Гость привязал Telegram'],
+  // 11.12.2026: вызов другу (challengeApi). Создали ссылку → друг открыл → друг получил свой балл.
+  ['ch_make', 'Вызов: создали ссылку'], ['ch_open', 'Вызов: друг открыл'], ['ch_done', 'Вызов: друг получил балл'],
   // 11.12.2026: статьи. В список шагов отчёта не входит (не доля визитов главной), свой блок ниже.
   ['art_view', 'Открыли статью'],
 ];

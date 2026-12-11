@@ -204,6 +204,10 @@ var I18N = {
     labelSym: "Symmetry", labelLips: "Lips / Cheekbones",
     shareCardTag: "PSL RATING · facerate.ru", shareText: "My PSL rating — facerate.ru",
     errNoFace: "Couldn't find a face in this photo. What usually helps: face close-up and straight to the camera, nothing covering the eyes, even light from the front, no filters.",
+    chalBtn: "⚔️ Challenge a friend — can they beat you?", chalText: "My face score is {p} ({tier}). Can you beat it? ⚔️", chalCopied: "Link copied — send it to a friend ✓",
+    chalBanner: "⚔️ {n} challenges you: {p} · {tier}. Upload a photo to see who wins.", chalFriend: "A friend",
+    chalTitle: "Challenge", chalYou: "You", chalWin: "You won 🏆", chalLose: "{n} is ahead for now", chalDraw: "Draw 🤝",
+    chalBetter: "yours is stronger", chalWorse: "theirs is stronger", chalSame: "even", chalBack: "⚔️ Challenge them back",
     tzBar: "Unlocked 2 of 8 categories", lockWhy: "why, and what to do about it — in the full report", lockBest: "Your strongest feature is among the locked categories", offerLine: "% off any plan — ends in", offerBtn: "Unlock full report with discount",
     errGeneric: "Analysis error. Try refreshing the page.",
     emptyAnswer: "Empty response.",
@@ -361,6 +365,10 @@ var I18N = {
     labelSym: "Симметрия", labelLips: "Губы / Скулы",
     shareCardTag: "PSL РЕЙТИНГ · facerate.ru", shareText: "Мой PSL рейтинг — facerate.ru",
     errNoFace: "Не нашли лицо на фото. Чаще всего помогает: лицо крупно и прямо в камеру, глаза ничем не закрыты, ровный свет спереди, без фильтров.",
+    chalBtn: "⚔️ Вызвать друга — побьёт твой балл?", chalText: "Мой балл внешности {p} ({tier}). Побьёшь? ⚔️", chalCopied: "Ссылка скопирована — отправь другу ✓",
+    chalBanner: "⚔️ {n} бросает тебе вызов: {p} · {tier}. Загрузи фото — узнаем, кто сильнее.", chalFriend: "Друг",
+    chalTitle: "Вызов", chalYou: "Ты", chalWin: "Ты победил 🏆", chalLose: "{n} пока впереди", chalDraw: "Ничья 🤝",
+    chalBetter: "у тебя сильнее", chalWorse: "сильнее у соперника", chalSame: "поровну", chalBack: "⚔️ Бросить вызов в ответ",
     tzBar: "Открыто 2 из 8 категорий", lockWhy: "почему так и что с этим делать — в полном разборе", lockBest: "Твоя самая сильная черта — среди закрытых категорий", offerLine: "% на любой тариф — осталось", offerBtn: "Открыть полный разбор со скидкой",
     errGeneric: "Ошибка при анализе. Попробуйте обновить страницу.",
     emptyAnswer: "Пустой ответ.",
@@ -623,7 +631,7 @@ function runIntro() {
   var overlay = document.getElementById("introOverlay");
   // Сохранённое фото после входа через Telegram — тоже сразу на экран анализа.
   // open=analyze — для кнопки меню бота: ей нельзя передать startapp, а хеш занимает Telegram.
-  var skipToAnalysis = location.hash === "#analyze" || (TG_MINI && /^(analyze|ads_)/.test(TG_MINI.start || ""))
+  var skipToAnalysis = location.hash === "#analyze" || (TG_MINI && /^(analyze|ads_|ch_)/.test(TG_MINI.start || "")) || !!chalIncomingId()
     || /[?&]open=analyze(&|$)/.test(location.search) || !!readResumePhotos();
   var delay = skipToAnalysis ? 0 : (FM_FAST_LOAD ? 500 : 1300);
   if (overlay) {
@@ -3001,7 +3009,11 @@ function renderAIReport(text, skipSideEffects, isTeaser) {
     if (tb) tb.classList.remove("hidden");
     var cb = document.getElementById("toCompareBtn");
     if (cb) cb.classList.remove("hidden");
+    var chb = document.getElementById("chalBtn");
+    if (chb && parsed.pillars) { chb.textContent = t("chalBtn"); chb.disabled = false; chb.classList.remove("hidden"); }
   }
+  var chr = document.getElementById("chalResult");
+  if (chr && !skipSideEffects) { chr.innerHTML = ""; if (parsed.overall !== null && parsed.pillars) chalAnswer(parsed); }
   // Бесплатный тир получает урезанный отчёт (2 из 8 категорий, без рекомендаций) —
   // показываем карточку с призывом купить полный разбор вместо оставшихся категорий.
   window._fmTeaser = !!isTeaser; // для share-карточки (замочек на балле)
@@ -3282,6 +3294,101 @@ function showPartnerNudge() {
     a.addEventListener("click", function (e) { var W = tgMini(); if (W) { e.preventDefault(); W.openLink(a.href); } });
   }
 }
+
+/* ═══════════  ВЫЗОВ ДРУГУ (11.12.2026)  ═══════════
+   Фото не уходит: вызов — балл и восемь оценок (worker challengeApi). Ссылка в Telegram открывает
+   мини-апп (startapp=ch_ID, без гейта входа), в остальных местах — сайт ?ch=ID. Друг делает свой
+   разбор — под результатом сравнение по категориям без цифр (закрытые оценки бесплатного разбора
+   не раскрываем), автору пишет бот. Шаги ch_make / ch_open / ch_done. */
+var CHAL_KEY = "fm-chal";
+function chalIncomingId() {
+  var m = /[?&]ch=([a-z0-9]{10})(&|$)/.exec(location.search) || (TG_MINI && /^ch_([a-z0-9]{10})$/.exec(TG_MINI.start || ""));
+  return m ? m[1] : null;
+}
+function chalPending() {
+  try { var c = JSON.parse(localStorage.getItem(CHAL_KEY) || "null"); return c && Date.now() - c.at < 7 * 86400000 ? c : null; } catch (e) { return null; }
+}
+function chalScoresOf(parsed) {
+  var c = {}; SCORED_CATS.forEach(function (k) { c[k.key] = parsed.pillars[k.key]; });
+  return { psl: parsed.overall, cats: c };
+}
+function chalPost(body) {
+  return fetch(WORKER_URL + "/challenge", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); });
+}
+function chalFill(s, d) { return s.replace("{n}", d.n || t("chalFriend")).replace("{p}", d.p.toFixed(1)).replace("{tier}", pslTier(d.p).label); }
+// После DOMContentLoaded: TG_MINI объявлен ниже по файлу и при разборе скрипта ещё пуст.
+window.addEventListener("DOMContentLoaded", function chalIncoming() {
+  var id = chalIncomingId(); if (!id) return;
+  var old = chalPending(); if (old && old.id === id && old.d) return chalShowBanner(old.d);
+  chalPost({ action: "get", id: id }).then(function (d) {
+    if (!d || d.error) return;
+    try { localStorage.setItem(CHAL_KEY, JSON.stringify({ id: id, at: Date.now(), d: d })); } catch (e) {}
+    fmStep("ch_open");
+    chalShowBanner(d);
+  }).catch(function () {});
+});
+function chalShowBanner(d) {
+  (function put() {
+    var up = document.getElementById("uploadSection"); if (!up || document.getElementById("chalBanner")) return;
+    var b = document.createElement("p"); b.id = "chalBanner"; b.className = "chal-banner";
+    b.textContent = chalFill(t("chalBanner"), d);
+    var back = document.getElementById("uploadToMenuBtn");
+    up.insertBefore(b, back ? back.nextSibling : up.firstChild);
+  })();
+}
+function chalAnswer(parsed) {
+  var c = chalPending(); if (!c || !c.d) return;
+  var acc = getAccount(); if (!acc) return;
+  var me = chalScoresOf(parsed);
+  chalPost({ action: "answer", token: acc.token, id: c.id, psl: me.psl, cats: me.cats }).then(function (r) {
+    if (!r || (r.error && r.error !== "gone")) return;
+    try { localStorage.removeItem(CHAL_KEY); } catch (e) {}
+    if (r.error || r.self) return;   // свой же вызов или истёк — просто забываем
+    var bn = document.getElementById("chalBanner"); if (bn) bn.remove();
+    if (!r.dup) fmStep("ch_done");
+    chalRender(me, c.d);
+  }).catch(function () {});
+}
+function chalRender(me, d) {
+  var box = document.getElementById("chalResult"); if (!box) return;
+  var p = Math.round(me.psl * 10) / 10, verdict = p > d.p ? t("chalWin") : p < d.p ? chalFill(t("chalLose"), d) : t("chalDraw");
+  var rows = SCORED_CATS.map(function (k) {
+    var a = Math.round(me.cats[k.key] * 10) / 10, b = d.c[k.key];
+    var cls = a > b ? "win" : a < b ? "lose" : "same", w = a > b ? t("chalBetter") : a < b ? t("chalWorse") : t("chalSame");
+    return '<div class="chal-row ' + cls + '"><span>' + t(k.label) + '</span><span>' + w + '</span></div>';
+  }).join("");
+  box.innerHTML = '<div class="card chal-card"><span class="eyebrow">' + t("chalTitle") + '</span>' +
+    '<div class="chal-score"><div><b>' + p.toFixed(1) + '</b><small>' + t("chalYou") + '</small></div><i>:</i>' +
+    '<div><b>' + d.p.toFixed(1) + '</b><small></small></div></div>' +
+    '<p class="chal-verdict">' + verdict + '</p>' + rows +
+    '<button type="button" class="btn-share btn-share-tg chal-back">' + t("chalBack") + '</button></div>';
+  box.querySelector(".chal-score div:last-child small").textContent = d.n || t("chalFriend");
+  box.querySelector(".chal-back").addEventListener("click", function () { var b = document.getElementById("chalBtn"); if (b) b.click(); });
+}
+(function initChalBtn() {
+  var b = document.getElementById("chalBtn"); if (!b) return;
+  b.addEventListener("click", function () {
+    var parsed = window._fmParsed, acc = getAccount();
+    if (!parsed || !parsed.pillars || parsed.overall === null) return;
+    if (!acc) { backToUploadTop(); return; }
+    b.disabled = true;
+    var me = chalScoresOf(parsed);
+    chalPost({ action: "make", token: acc.token, psl: me.psl, cats: me.cats }).then(function (r) {
+      b.disabled = false;
+      if (!r || !r.id) { b.textContent = t("netErr"); return; }
+      fmStep("ch_make");
+      var text = chalFill(t("chalText"), { p: me.psl });
+      var site = "https://facerate.ru/?ch=" + r.id, tg = "https://t.me/faceratepay_bot/rate?startapp=ch_" + r.id;
+      var W = tgMini();
+      if (W) { W.openTelegramLink("https://t.me/share/url?url=" + encodeURIComponent(tg) + "&text=" + encodeURIComponent(text)); return; }
+      if (navigator.share) { navigator.share({ text: text, url: site }).catch(function () {}); return; }
+      var done = function () { b.textContent = t("chalCopied"); };
+      if (navigator.clipboard) navigator.clipboard.writeText(text + " " + site).then(done, function () { prompt("", text + " " + site); });
+      else prompt("", text + " " + site);
+    }).catch(function () { b.disabled = false; b.textContent = t("netErr"); });
+  });
+})();
 
 /* ───────────────────  Поделиться: PNG-карточка из canvas  ─────────────────── */
 (function initShare() {

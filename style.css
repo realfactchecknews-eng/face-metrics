@@ -2087,6 +2087,17 @@ body.analyzing #mainFooter .footer-extra { display: none; }
 /* Кнопка «карточку в Telegram» — вторая рядом с шерингом */
 .btn-share-tg { background: none; border: 1px solid var(--accent); color: var(--accent); margin-top: 10px; }
 .btn-share-tg:hover { background: rgba(196,164,107,0.12); }
+.chal-banner { margin: 12px 0 16px; padding: 12px 14px; border: 1px dashed var(--accent); color: var(--accent); font-size: 1rem; line-height: 1.5; text-align: center; }
+.chal-card { margin-bottom: 16px; }
+.chal-score { display: flex; align-items: center; justify-content: center; gap: 22px; margin: 10px 0 4px; }
+.chal-score div { display: grid; text-align: center; }
+.chal-score b { font-family: 'SF Mono', Consolas, monospace; font-size: 2rem; font-weight: 400; color: var(--accent); }
+.chal-score small, .chal-score i { color: var(--text-dim); font-style: normal; }
+.chal-verdict { text-align: center; color: var(--text-bright); font-size: 1.15rem; margin: 0 0 14px; }
+.chal-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid rgba(196,164,107,0.12); font-size: .98rem; }
+.chal-row span:last-child { color: var(--text-dim); }
+.chal-row.win span:last-child { color: var(--accent); }
+.chal-back { width: 100%; margin-top: 14px; }
 /* 11.12.2026: зов в партнёрку под кнопками «Поделиться» — появляется после нажатия. */
 .partner-nudge { display: block; margin-top: 14px; padding: 12px 14px; border: 1px dashed rgba(196,164,107,0.45); border-radius: 12px; color: var(--accent); font-size: 0.9rem; line-height: 1.4; text-decoration: none; text-align: center; }
 .partner-nudge:hover { background: rgba(196,164,107,0.08); }
