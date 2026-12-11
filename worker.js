@@ -1602,14 +1602,22 @@ async function lavaPackIdByProductId(env, productId) {
 // в запросе на инвойс — но зато мы сами решаем, сколько это будет стоить, без правки
 // цены в личном кабинете Lava.top. На фикс-цену offer'ах amount передавать нельзя —
 // Lava.top отвечает "is not dynamic price".
+// 11.12.2026: раньше каталог Lava качался перед КАЖДЫМ счётом — счёт создавался 9–13 с, человек
+// смотрел на «Создаю счёт…». Флаг товара не меняется — держим сутки в KV. Каталог не ответил — не кэшируем.
 async function lavaOfferIsDynamic(env, offerId) {
+  const key = `lavadyn:${offerId}`;
+  const cached = await env.RATE_LIMIT.get(key);
+  if (cached === '1' || cached === '0') return cached === '1';
   const items = await lavaCatalog(env);
-  for (const item of items || []) {
+  if (!items) return false;
+  let dyn = false;
+  for (const item of items) {
     for (const offer of item.offers || []) {
-      if (offer.id === offerId) return !!item.isDynamicPrice;
+      if (offer.id === offerId) dyn = !!item.isDynamicPrice;
     }
   }
-  return false;
+  await env.RATE_LIMIT.put(key, dyn ? '1' : '0', { expirationTtl: 86400 });
+  return dyn;
 }
 // sbp:true → провайдер PAY2ME/способ SBP (прямой QR-код СБП, найдено в их openapi-спеке
 // gate.lava.top/docs/documentation.yaml — не описано в обычной документации).
