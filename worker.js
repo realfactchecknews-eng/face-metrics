@@ -137,6 +137,7 @@ function guestMethods(env) { return enabledMethods(env).filter((m) => m !== 'sta
 function guestPackOk(pack) { return !!pack && (pack.type === 'credits' || pack.type === 'unlim' || pack.type === 'pro'); }
 // Платёж гостя мог прийти уже после привязки Telegram — тогда начисляем на Telegram-аккаунт.
 async function payeeId(env, id) { return isGuestId(id) ? ((await env.RATE_LIMIT.get(`gmerged:${id}`)) || id) : id; }
+const GUEST_FREE_PER_IP = 5;             // бесплатных баллов без входа с одного IP в сутки (A/B fm-freeg, 12.12.2026)
 const IP_LIMIT_DAY = 40;                 // страховочный лимит по IP (анти-абьюз)
 const GLOBAL_DAILY_CAP = 3000;           // потолок БЕСПЛАТНЫХ анализов в сутки (защита бюджета OpenRouter);
                                           // на оплативших (unlim/кредиты) не действует — см. analyze()
@@ -456,7 +457,17 @@ async function analyze(request, env) {
       earlyPaid = true;
     }
   }
-  const freeAvail = subscribed && await freeQuotaAvailable(env, tgid, buyer);
+  // Бесплатный балл без входа (A/B fm-freeg, 12.12.2026): гостю из варианта — один бесплатный тизер
+  // в неделю, как подписчику, но не больше GUEST_FREE_PER_IP на IP в сутки: иначе новый гость на каждую
+  // очистку браузера. Только когда платить нечем — оплаченное у гостя важнее бесплатного.
+  let guestFree = false;
+  if (!subscribed && isGuestId(tgid) && body.guestFree === true && !body.compare && !isMeasure && !isPro
+      && credits < 1 && !(unlimUntil > Date.now()) && await freeQuotaAvailable(env, tgid, buyer)) {
+    const gk = `gfree:${request.headers.get('CF-Connecting-IP') || 'unknown'}:${today}`;
+    const gn = parseInt(await env.RATE_LIMIT.get(gk) || '0', 10);
+    if (gn < GUEST_FREE_PER_IP) { guestFree = true; await env.RATE_LIMIT.put(gk, String(gn + 1), { expirationTtl: 90000 }); }
+  }
+  const freeAvail = guestFree || (subscribed && await freeQuotaAvailable(env, tgid, buyer));
 
   // Who Moggs (сравнение двух лиц) НЕ входит в бесплатную квоту — только безлимит или платные кредиты.
   const freeUsable = freeAvail && !body.compare;
@@ -487,7 +498,7 @@ async function analyze(request, env) {
   else if (!subscribed && !isGuestId(tgid)) {
     return json({ error: 'sub', text: 'Подпишись на канал ' + CHANNEL + ' — это даёт 1 бесплатный анализ в неделю.', channel: CHANNEL });
   } else {
-    return json({ error: 'pay', text: body.compare ? `Дуэль стоит ${cost} анализа. Купи кредиты, чтобы сравнить лица.` : isGuestId(tgid) ? 'Выбери пакет, чтобы узнать балл.' : 'Бесплатный анализ уже использован. Купи кредиты, чтобы продолжить.', packs: PACKS, methods: enabledMethods(env), saleEndsAt: Date.now() < SALE_ENDS_AT ? SALE_ENDS_AT : 0, offerEndsAt: await resultOfferUntil(env, tgid), offerPct: RESULT_OFFER_PCT });
+    return json({ error: 'pay', text: body.compare ? `Дуэль стоит ${cost} анализа. Купи кредиты, чтобы сравнить лица.` : isGuestId(tgid) ? 'Выбери пакет, чтобы узнать балл.' : 'Бесплатный анализ уже использован. Купи кредиты, чтобы продолжить.', packs: PACKS, methods: isGuestId(tgid) ? guestMethods(env) : enabledMethods(env), guest: isGuestId(tgid), saleEndsAt: Date.now() < SALE_ENDS_AT ? SALE_ENDS_AT : 0, offerEndsAt: await resultOfferUntil(env, tgid), offerPct: RESULT_OFFER_PCT });
   }
   // Тизер (урезанный отчёт) — только для новичков, которые никогда не покупали.
   // Те, кто хоть раз покупал, получают ПОЛНЫЙ бесплатный анализ раз в 3 дня — бонус лояльности.
@@ -1435,7 +1446,7 @@ async function buy(request, env) {
   // A/B досье, 23.11; нет — купили в боте).
   // ponytail: метка на человека, а не на счёт: если за 6 ч он откроет счёт на сайте и купит
   // в боте, покупка уйдёт сайту. Точнее — нести src в payload каждого из трёх счетов.
-  await env.RATE_LIMIT.put(`buysrc:${sess.id}`, /^(mini(:ads_\w{1,20})?|site(:d[01])?(:g[01])?)$/.test(body.src || '') ? body.src : 'site', { expirationTtl: 6 * 3600 });
+  await env.RATE_LIMIT.put(`buysrc:${sess.id}`, /^(mini(:ads_\w{1,20})?|site(:d[01])?(:g[01])?(:f[01])?)$/.test(body.src || '') ? body.src : 'site', { expirationTtl: 6 * 3600 });
 
   const discPct = await buyerDiscountPct(env, sess.id, body.pack);
   // Скидку НЕ гасим здесь: счёт ещё не оплачен. Её гасят вебхуки после реальной оплаты
@@ -7070,6 +7081,7 @@ const FUNNEL_STEPS = [
   ['pro_up_pick', 'Выбрали доплату до Pro'], ['pro_open', 'Открыли Pro-разбор'],
   ['gp_show', 'Гейт с покупкой без TG'], ['gp_pay', 'Выбрали «без Telegram»'], ['auth_ok_g', 'Вошли через TG (вариант)'],
   ['gp_link', 'Гость привязал Telegram'],
+  ['fg_start', 'Бесплатный балл без входа (A/B)'],
   // 11.12.2026: вызов другу (challengeApi). Создали ссылку → друг открыл → друг получил свой балл.
   ['ch_make', 'Вызов: создали ссылку'], ['ch_open', 'Вызов: друг открыл'], ['ch_done', 'Вызов: друг получил балл'],
   // 11.12.2026: статьи. В список шагов отчёта не входит (не доля визитов главной), свой блок ниже.

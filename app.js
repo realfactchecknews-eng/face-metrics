@@ -140,6 +140,7 @@ var I18N = {
     demoEyebrow: "Sample breakdown",
     demoTitle: "Here is what you get",
     demoL1: "Free once a week via Telegram: PSL score from 0 to 8, tier, two categories and measures on your 3D mesh",
+    demoL1g: "Free once a week, no sign-up: PSL score from 0 to 8, tier, two categories and measures on your 3D mesh",
     demoL2: "Full report: all 8 categories, recommendations and 10 measures",
     demoNote: "The sample is MediaPipe's reference face model, an averaged synthetic face. Your photo is not stored.",
     demoCta: "Upload your photo",
@@ -306,6 +307,7 @@ var I18N = {
     demoEyebrow: "Пример разбора",
     demoTitle: "Вот что ты получишь",
     demoL1: "Бесплатно раз в неделю через Telegram: балл PSL от 0 до 8, тир, две категории и замеры на твоей 3D-сетке",
+    demoL1g: "Бесплатно раз в неделю, без регистрации: балл PSL от 0 до 8, тир, две категории и замеры на твоей 3D-сетке",
     demoL2: "В полном отчёте: все 8 категорий, рекомендации и 10 замеров",
     demoNote: "На примере — эталонная модель лица MediaPipe, усреднённое синтетическое лицо. Твоё фото не сохраняется.",
     demoCta: "Загрузить своё фото",
@@ -669,6 +671,8 @@ window.addEventListener("DOMContentLoaded", function() {
   // 07.12.2026: «Начать анализ» — сразу на загрузку фото, меню — кнопкой «← Меню». Раньше открывалось
 // меню, а кнопка анализа на телефоне была ниже первого экрана: до загрузки доходили 59% посетителей.
   if (beginBtn) beginBtn.addEventListener("click", jumpToAnalysis);
+  // Вариант «балл без входа»: обещание на экране загрузки — без Telegram (data-i18n, чтобы смена языка не вернула старое).
+  if (freeGuestOn()) { var dl = document.querySelector('[data-i18n="demoL1"]'); if (dl) { dl.setAttribute("data-i18n", "demoL1g"); dl.textContent = t("demoL1g"); } }
   try { initDemo(); } catch (e) { console.error(e); }
 });
 
@@ -2347,7 +2351,7 @@ async function callAI(metrics, shapeInfo) {
     if (images !== _resumeSent && cleanSideCanvas) images.push(oneToBase64(cleanSideCanvas));
     _resumeSent = null; _lastSent = images; _lastSentFor = frontImg;
     var acc = getAccount();
-    var body = JSON.stringify({ prompt: prompt, images: images, token: acc ? acc.token : null, lang: lang(), stable: STABLE_SCORE });
+    var body = JSON.stringify({ prompt: prompt, images: images, token: acc ? acc.token : null, lang: lang(), stable: STABLE_SCORE, guestFree: freeGuestOn() });
     var res = await fetchAiOnce(body);
     if (!res.ok) throw new Error("HTTP " + res.status);
     var data = await res.json();
@@ -2437,6 +2441,8 @@ function showGate(data) {
   } else if (data.error === "pay") {
     // Полный выбор способа оплаты (не только Stars) и всегда свежие цены — берём прямо
     // из ответа сервера (data.packs/data.methods), а не из захардкоженных чисел.
+    // После оплаты — разбор этого же фото (раньше runAfterGate звал startAI, а _pendingAnalysis уже пуст).
+    if (_lastAnalysis && frontImg) _afterGate = function () { callAI(_lastAnalysis.metrics, _lastAnalysis.shapeInfo); };
     showPaywall("pay", data);
     return;
   }
@@ -4460,7 +4466,7 @@ var _invPre = null;
 function invoiceReq(acc, pack, payMethod) {
   return fetch(WORKER_URL + "/buy", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: acc.token, pack: pack, lang: lang(), method: payMethod || "stars", src: TG_MINI ? "mini" + (/^ads_\w{1,20}$/.test(TG_MINI.start || "") ? ":" + TG_MINI.start : "") : "site" + dossierTag() + guestTag() }),
+    body: JSON.stringify({ token: acc.token, pack: pack, lang: lang(), method: payMethod || "stars", src: TG_MINI ? "mini" + (/^ads_\w{1,20}$/.test(TG_MINI.start || "") ? ":" + TG_MINI.start : "") : "site" + dossierTag() + guestTag() + freeGuestTag() }),
   }).then(function(r){ return r.json(); });
 }
 function prefetchInvoice(pack, payMethod) {
@@ -4596,6 +4602,7 @@ function gateThenAI(metrics, shapeInfo) {
       fmStep("gate_auth");
       // Половине посетителей сначала досье (см. «ДОССЬЕ ДО ВХОДА»); не открылось — гейт как раньше.
       if (dossierOn() && fmDossier.show()) { fmStep("gate_auth_d"); return; }
+      if (freeGuestOn()) { guestFreeStart(); return; }
       showPaywall("auth"); return;
     }
     renderAccount(st);
@@ -5134,6 +5141,33 @@ function guestPayOn() {
   if (TG_MINI) return false;
   try { localStorage.setItem("fm-guestpay", "1"); } catch (e) {}
   return true;
+}
+/* ═══════════  БЕСПЛАТНЫЙ БАЛЛ БЕЗ ВХОДА, A/B (12.12.2026)  ═══════════
+   На гейте входа половина уходила, не увидев ни одной цифры. Половине сайта (fm-freeg) гейта нет:
+   заводим гостя и сразу делаем бесплатный разбор (балл, тир, 2 категории) — воркер даёт гостю
+   один в неделю и не больше GUEST_FREE_PER_IP на IP в сутки. Шаг fg_start; покупки помечены
+   :f1 / :f0 в src. Решать по покупкам на 100 гейтов (fg_start против gate_auth − fg_start). */
+var FREEGUEST_SHARE = 0.5;
+function freeGuestOn() {
+  if (TG_MINI) return false;
+  try {
+    var v = localStorage.getItem("fm-freeg");
+    if (v !== "1" && v !== "0") { v = Math.random() < FREEGUEST_SHARE ? "1" : "0"; localStorage.setItem("fm-freeg", v); }
+    return v === "1";
+  } catch (e) { return false; }
+}
+function freeGuestTag() { try { var v = localStorage.getItem("fm-freeg"); return v === "1" || v === "0" ? ":f" + v : ""; } catch (e) { return ""; } }
+function guestFreeStart() {
+  fmStep("fg_start");
+  fetch(WORKER_URL + "/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+    .then(function (r) { return r.json(); })
+    .then(function (st) {
+      if (!st || !st.token) { showPaywall("auth"); return; }   // лимит гостей с IP — прежний гейт
+      saveAccount(st);
+      renderAccount(st);
+      runAfterGate();   // воркер сам решит: бесплатный тизер или «выбери пакет»
+    })
+    .catch(function () { showPaywall("auth"); });
 }
 function guestTag() { try { var v = localStorage.getItem("fm-guestpay"); return v === "1" || v === "0" ? ":g" + v : ""; } catch (e) { return ""; } }
 function guestPaySeen() { try { return sessionStorage.getItem("fm-gp-seen") === "1"; } catch (e) { return false; } }
