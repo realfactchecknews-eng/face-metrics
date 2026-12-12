@@ -13,7 +13,7 @@
 <meta property="og:url" content="https://facerate.ru/tablica-luksmaksinga.html" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400&family=Cinzel:wght@400&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="guide.css?v=3" />
+<link rel="stylesheet" href="guide.css?v=5" />
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
 {"@type":"Question","name":"Что такое таблица луксмаксинга?","acceptedAnswer":{"@type":"Answer","text":"Это шкала тиров внешности по баллу PSL от 0 до 8: Subhuman, Саб 3 (Sub-3), LTN, MTN, HTN, Chadlite, Chad, Adam-lite и Тру Адам (True Adam). Балл 4.0 — ровно средняя внешность, половина людей выше, половина ниже."}},
@@ -44,10 +44,18 @@
   <h1>Таблица луксмаксинга</h1>
   <p class="sub">Все тиры внешности по шкале PSL от 0 до 8 — от Саб 3 до Тру Адама. Сколько баллов у каждого тира, сколько людей в него попадает и что он значит.</p>
 
-  <div class="hero-ladder" aria-hidden="true">
-    <i style="--i:0;height:14%"></i><i style="--i:1;height:24%"></i><i style="--i:2;height:34%"></i><i style="--i:3;height:46%"></i><i style="--i:4;height:58%"></i><i style="--i:5;height:68%"></i><i style="--i:6;height:78%"></i><i style="--i:7;height:89%"></i><i style="--i:8;height:100%"></i>
+  <div class="pyr" aria-label="Тиры от Тру Адама до Subhuman и доля людей в каждом">
+    <a class="pr" href="#t-adam" style="--i:0;--w:3%;--c:#fff0c8"><span class="pn">Тру Адам <span class="num">7.4+</span></span><span class="pb"><b></b></span><span class="pp num">≈0.0003%</span></a>
+    <a class="pr" href="#t-adaml" style="--i:1;--w:10%;--c:#e8d4a0"><span class="pn">Adam-lite <span class="num">6.6</span></span><span class="pb"><b></b></span><span class="pp num">0.03%</span></a>
+    <a class="pr" href="#t-chad" style="--i:2;--w:29%;--c:#d6b77a"><span class="pn">Chad <span class="num">5.8</span></span><span class="pb"><b></b></span><span class="pp num">0.8%</span></a>
+    <a class="pr" href="#t-chadl" style="--i:3;--w:45%;--c:#c4a46b"><span class="pn">Chadlite <span class="num">5.3</span></span><span class="pb"><b></b></span><span class="pp num">3.3%</span></a>
+    <a class="pr" href="#t-htn" style="--i:4;--w:73%;--c:#e0d8cc"><span class="pn">HTN <span class="num">4.6</span></span><span class="pb"><b></b></span><span class="pp num">17%</span></a>
+    <a class="pr" href="#t-mtn" style="--i:5;--w:100%;--c:#b8b2aa"><span class="pn">MTN <span class="num">3.6</span></span><span class="pb"><b></b></span><span class="pp num">49%</span></a>
+    <a class="pr" href="#t-ltn" style="--i:6;--w:77%;--c:#8a857e"><span class="pn">LTN <span class="num">3.0</span></span><span class="pb"><b></b></span><span class="pp num">21%</span></a>
+    <a class="pr" href="#t-sub3" style="--i:7;--w:57%;--c:#6e6862"><span class="pn">Саб 3 <span class="num">2.4</span></span><span class="pb"><b></b></span><span class="pp num">7.5%</span></a>
+    <a class="pr" href="#t-sub" style="--i:8;--w:36%;--c:#5c5752"><span class="pn">Subhuman <span class="num">0</span></span><span class="pb"><b></b></span><span class="pp num">1.6%</span></a>
   </div>
-  <div class="hero-ladder-l" aria-hidden="true"><span>Sub</span><span>Саб 3</span><span>LTN</span><span>MTN</span><span>HTN</span><span>Ch-lite</span><span>Chad</span><span>A-lite</span><span>Адам</span></div>
+  <p class="pyr-cap">ширина полосы — доля людей в тире (шкала сжата, чтобы были видны редкие тиры). Нажми на тир — откроется описание</p>
 
   <p class="lead rv">Коротко: <b>4.0 — ровно средняя внешность</b>. Почти половина людей — MTN. Chadlite (от 5.3) — модельный уровень, примерно 1 из 24. Тру Адам (7.4+) — потолок шкалы, который почти никто не достигает.</p>
 
@@ -55,39 +63,39 @@
   <p class="rv">Полоса в каждой строке — где тир лежит на шкале от 0 до 8. «Доля» — сколько людей попадает в тир по модели шкалы: балл распределён нормально вокруг 4.0, как рост или вес.</p>
 
   <div class="tiers">
-    <div class="trow rv" style="--c:#fff0c8">
+    <div id="t-adam" class="trow rv top" style="--c:#fff0c8">
       <div><div class="nm">Тру Адам <span class="ab">True Adam</span></div><div class="rg num">7.4 – 8.0</div></div>
       <div><div class="axis"><b style="left:92.5%;width:7.5%"></b></div><p class="ds">Потолок шкалы. Идеальная гармония и выраженные черты без единой слабой зоны — эталон, к которому шкалу и привязывают.</p><div class="meta"><span>доля: <span class="num">≈0.0003%</span></span><span>такой балл и выше: <span class="num">1 из 340 000</span></span></div></div>
     </div>
-    <div class="trow rv" style="--c:#e8d4a0">
+    <div id="t-adaml" class="trow rv top" style="--c:#e8d4a0">
       <div><div class="nm">Adam-lite <span class="ab">Адам-лайт</span></div><div class="rg num">6.6 – 7.3</div></div>
       <div><div class="axis"><b style="left:82.5%;width:10%"></b></div><p class="ds">Одни из самых красивых мужчин целой страны. Лицо, которое выкладывают как пример «идеальной» внешности.</p><div class="meta"><span>доля: <span class="num">0.03%</span></span><span>такой балл и выше: <span class="num">1 из 3 800</span></span></div></div>
     </div>
-    <div class="trow rv" style="--c:#d6b77a">
+    <div id="t-chad" class="trow rv top" style="--c:#d6b77a">
       <div><div class="nm">Chad <span class="ab">Чад</span></div><div class="rg num">5.8 – 6.5</div></div>
       <div><div class="axis"><b style="left:72.5%;width:10%"></b></div><p class="ds">Работающая топ-модель или актёр на пике формы. Сильная челюсть, гармоничные пропорции, ярко выраженный мужской тип.</p><div class="meta"><span>доля: <span class="num">0.8%</span></span><span>такой балл и выше: <span class="num">1 из 120</span></span></div></div>
     </div>
-    <div class="trow rv" style="--c:#c4a46b">
+    <div id="t-chadl" class="trow rv" style="--c:#c4a46b">
       <div><div class="nm">Chadlite <span class="ab">Чадлайт</span></div><div class="rg num">5.3 – 5.7</div></div>
       <div><div class="axis"><b style="left:66.25%;width:6.25%"></b></div><p class="ds">Модельный уровень: такого взяло бы агентство. Внешность, которую замечают все и сразу.</p><div class="meta"><span>доля: <span class="num">3.3%</span></span><span>такой балл и выше: <span class="num">1 из 24</span></span></div></div>
     </div>
-    <div class="trow rv" style="--c:#e0d8cc">
+    <div id="t-htn" class="trow rv" style="--c:#e0d8cc">
       <div><div class="nm">HTN <span class="ab">High-Tier Normie</span></div><div class="rg num">4.6 – 5.2</div></div>
       <div><div class="axis"><b style="left:57.5%;width:8.75%"></b></div><p class="ds">Привлекательный, заметно выше толпы. Сильные стороны лица видны сразу, слабые не бросаются в глаза.</p><div class="meta"><span>доля: <span class="num">17%</span></span><span>такой балл и выше: <span class="num">1 из 5</span></span></div></div>
     </div>
-    <div class="trow rv" style="--c:#b8b2aa">
+    <div id="t-mtn" class="trow rv" style="--c:#b8b2aa">
       <div><div class="nm">MTN <span class="ab">Mid-Tier Normie</span></div><div class="rg num">3.6 – 4.5</div></div>
       <div><div class="axis"><b style="left:45%;width:12.5%"></b></div><p class="ds">Обычная внешность без выраженных сильных или слабых сторон. Здесь почти половина людей, 4.0 — ровно середина.</p><div class="meta"><span>доля: <span class="num">49%</span></span><span>самый массовый тир</span></div></div>
     </div>
-    <div class="trow rv" style="--c:#8a857e">
+    <div id="t-ltn" class="trow rv" style="--c:#8a857e">
       <div><div class="nm">LTN <span class="ab">Low-Tier Normie</span></div><div class="rg num">3.0 – 3.5</div></div>
       <div><div class="axis"><b style="left:37.5%;width:7.5%"></b></div><p class="ds">Чуть ниже среднего: заметная слабость в одной-двух зонах лица. Чаще всего именно тут уход, стрижка и вес дают самый большой прирост.</p><div class="meta"><span>доля: <span class="num">21%</span></span><span>такой балл и ниже: <span class="num">1 из 3</span></span></div></div>
     </div>
-    <div class="trow rv" style="--c:#6e6862">
+    <div id="t-sub3" class="trow rv" style="--c:#6e6862">
       <div><div class="nm">Саб 3 <span class="ab">Sub-3</span></div><div class="rg num">2.4 – 2.9</div></div>
       <div><div class="axis"><b style="left:30%;width:7.5%"></b></div><p class="ds">Явно непривлекательное лицо с выраженной диспропорцией. На форумах «саб 3» часто бросают как оскорбление — по шкале это просто нижние 9%.</p><div class="meta"><span>доля: <span class="num">7.5%</span></span><span>такой балл и ниже: <span class="num">1 из 11</span></span></div></div>
     </div>
-    <div class="trow rv" style="--c:#4f4a45">
+    <div id="t-sub" class="trow rv" style="--c:#4f4a45">
       <div><div class="nm">Subhuman <span class="ab">саб-хьюман</span></div><div class="rg num">0 – 2.3</div></div>
       <div><div class="axis"><b style="left:0;width:30%"></b></div><p class="ds">Тяжёлые диспропорции или деформации лица. Нижний край шкалы.</p><div class="meta"><span>доля: <span class="num">1.6%</span></span><span>такой балл и ниже: <span class="num">1 из 61</span></span></div></div>
     </div>
