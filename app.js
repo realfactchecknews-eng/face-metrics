@@ -151,6 +151,7 @@ var I18N = {
     gpPayHint: "Card or SBP · no sign-up · full report straight away",
     gpFree: TG_IC + " Free via Telegram",
     gpFreeHint: "Log in and subscribe to the channel — 1 free analysis a week",
+    paidLost: "Payment went through, but the page lost your photo. Upload it again: the report is paid from your balance and the Pro button waits at the end.",
     gpPayTitle: "Pick a package",
     gpPaySub: "1 analysis = PSL score, tier, all 8 categories and tips for this photo, right after payment. No sign-up: the report stays in this browser.",
     pwTrust: "Card and SBP go through Lava.top. Paid but the report didn't open? Message @FaceRateSupport_bot and we'll credit it or refund you.",
@@ -314,6 +315,7 @@ var I18N = {
     gpPayHint: "Картой или СБП · без регистрации · сразу полный разбор",
     gpFree: TG_IC + " Бесплатно через Telegram",
     gpFreeHint: "Вход и подписка на канал — 1 бесплатный анализ в неделю",
+    paidLost: "Оплата прошла, но страница потеряла фото. Загрузи его ещё раз: разбор спишется с баланса, а кнопка Pro будет в конце разбора.",
     gpPayTitle: "Выбери пакет",
     gpPaySub: "1 анализ — это балл PSL, тир, все 8 категорий и советы для этого фото сразу после оплаты. Без регистрации, разбор сохранится в этом браузере.",
     pwTrust: "Карта и СБП — через Lava.top. Оплатил, а разбор не открылся — напиши в @FaceRateSupport_bot: зачислим или вернём деньги.",
@@ -4001,7 +4003,7 @@ function isEdgyTone() {
 function showCashbackToast() { toast(t("cashbackToast")); }
 
 // Всплывашка внизу экрана. Была только у кешбэка — вынес, чтобы не плодить копии.
-function toast(text) {
+function toast(text, ms) {
   var el = document.createElement("div");
   el.textContent = text;
   el.style.cssText = "position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);"
@@ -4017,7 +4019,7 @@ function toast(text) {
     el.style.opacity = "0";
     el.style.transform = "translateX(-50%) translateY(20px)";
     setTimeout(function() { el.remove(); }, 400);
-  }, 4200);
+  }, ms || 4200);
 }
 
 function updateQuotaChip(freeLeft, credits, subscribed, unlimUntil) {
@@ -4481,6 +4483,13 @@ function buyPack(pack, btn, payMethod) {
     fmStep("invoice_ok");
     if (btn) btn.textContent = t("invoiceOpening");
     var W = tgMini();
+    // Оплата уходит за пределы страницы (Lava во внешнем браузере из мини-аппа, новая вкладка, переход).
+    // Мини-апп при возврате может перезапуститься, и фото из памяти пропадает: 12.12.2026 человек
+    // оплатил Pro, а «Я оплатил» молча закрывал окно. Фото и флаг Pro сохраняем до ухода на любую оплату.
+    if (!(W && /^https:\/\/t\.me\/(\$|invoice\/)/.test(d.link))) {
+      if (pack === "pro") try { localStorage.setItem(PRO_AFTER_KEY, String(Date.now())); } catch (e) {}
+      if (frontImg && (_pwMode === "teaser" || _pwMode === "pro" || _pendingAnalysis)) saveResumePhotos();
+    }
     if (W && /^https:\/\/t\.me\/(\$|invoice\/)/.test(d.link)) {
       W.openInvoice(d.link, function (status) { if (status === "paid") { refreshAccount(); pwRecheck(true); } });
     } else if (W) {
@@ -4488,10 +4497,7 @@ function buyPack(pack, btn, payMethod) {
     } else if (win) {
       win.location = d.link;
     } else {
-      if (pack === "pro") try { localStorage.setItem(PRO_AFTER_KEY, String(Date.now())); } catch (e) {}
-      // Страница сейчас уйдёт на оплату. Фото сохраняем в этом браузере (как при входе через
-      // Telegram): вернётся в течение 30 минут — анализ того же фото запустится сам, уже платный.
-      if (frontImg && (_pwMode === "teaser" || _pwMode === "pro" || _pendingAnalysis)) saveResumePhotos();
+      // Фото уже сохранено выше: вернётся в течение 30 минут — анализ того же фото запустится сам, уже платный.
       window.location.href = d.link;
     }
     // Поллим баланс — после возврата из Telegram чип обновится сам.
@@ -4552,7 +4558,12 @@ var _pwMode = null;            // "teaser" — пейволл открыт кн�
 // закрывалось и ничего не происходило: ожидающий анализ уже был израсходован бесплатным,
 // и человек писал в поддержку «оплатил, а полного разбора нет».
 function rerunFullReport() {
-  if (!_lastAnalysis || !frontImg) return;
+  if (!_lastAnalysis || !frontImg) {
+    // Страница потеряла фото, пока человек платил. Раньше окно молча закрывалось — оплата не пропадает,
+    // поднимаем сохранённое фото, а нет его — просим загрузить снова (разбор спишется с баланса).
+    if (!resumeSavedAnalysis()) { backToUploadTop(); toast(t("paidLost"), 9000); }
+    return;
+  }
   tzStep("tz_rerun");
   callAI(_lastAnalysis.metrics, _lastAnalysis.shapeInfo);
 }
@@ -4727,7 +4738,9 @@ function proAfterReport() {
   }).catch(function () {});
 }
 
-function runAfterGate() { fmDossier.close(); var f = _afterGate; _afterGate = null; _proWanted = false; (f || startAI)(); }
+// Фото, сохранённое перед уходом на оплату, больше не нужно: страница его не потеряла. Иначе
+// повторное открытие в течение 30 минут запустило бы ещё один платный разбор.
+function runAfterGate() { fmDossier.close(); var f = _afterGate; _afterGate = null; _proWanted = false; (f || startAI)(); clearResumePhotos(); }
 
 function startAI() {
   if (!_pendingAnalysis) return;
