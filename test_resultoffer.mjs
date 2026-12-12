@@ -29,7 +29,8 @@ assert.match(a, /showPaywall\("pay", st, "teaser"\)/, 'кнопка на рез�
 assert.match(pw, /function renderTeaser\(\)/, 'нет экрана «Полный разбор этого фото»');
 assert.match(pw, /_pwMode === "teaser"\) \{ tzStep\("pw_teaser"\); pickStep = "tz_pick"; _afterGate = rerunFullReport; \}/, 'после оплаты с экрана разбора ничего не откроется');
 assert.match(a, /_lastAnalysis = p;\s*callAI/, 'не запоминаем последний анализ — перезапускать нечего');
-assert.match(a, /if \(frontImg && \(_pwMode === "teaser" \|\| _pwMode === "pro" \|\| _pendingAnalysis\)\) saveResumePhotos\(\);\s*window\.location\.href = d\.link/, 'уход на оплату картой снова теряет фото');
+// 12.12.2026: фото сохраняется до ЛЮБОЙ оплаты вне страницы (и Lava из мини-аппа), а не только перед переходом.
+assert.match(a, /if \(!\(W && [^\n]*\.test\(d\.link\)\)\) \{\s*if \(pack === "pro"\)[^\n]*\n\s*if \(frontImg && \(_pwMode === "teaser" \|\| _pwMode === "pro" \|\| _pendingAnalysis\)\) saveResumePhotos\(\);/, 'уход на оплату картой снова теряет фото');
 assert.match(a, /if \(_pwMode === "teaser" \|\| _pwMode === "pro"\) \{ hidePaywall\(\); _afterGate = null;/, 'крестик на экране разбора снова уводит с результата');
 for (const st of ['pw_teaser', 'tz_pick', 'tz_rerun', 'pw_gate', 'gate_pick', 'tz_seen', 'tz_seen_b', 'pw_teaser_b', 'tz_pick_b', 'tz_rerun_b']) assert.ok(w.includes(`['${st}',`), 'воркер не считает шаг ' + st);
 assert.ok(!pw.includes('function showPacks'), 'старый шаг «сначала способ» вернулся');
