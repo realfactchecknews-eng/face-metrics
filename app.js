@@ -165,6 +165,8 @@ var I18N = {
     pwRepeat: "Taking them one by one? The 5-pack is {a} per report instead of {b}.",
     pwPaySub: "Pick a package — card, SBP or Telegram Stars on the next step. Or come back next week for a free one.",
     pwPaid: "I paid — show my result",
+    payPending: "Payment is still processing, usually up to 3–4 minutes. We check by ourselves; the report will start as soon as it arrives.",
+    tzUseBal: "Open with an analysis from your balance (left: {n})",
     pwChecking: "Checking…",
     packP1: "1 analysis", packP5: "5 analyses", perUnit: "per analysis", bestValue: "best value", packH1: "Hour unlimited", packD1: "Day unlimited", packM1: "Month unlimited", packGpdf: "Guide (PDF)",
     waitTg: "Waiting for Telegram…",
@@ -329,6 +331,8 @@ var I18N = {
     pwRepeat: "Берёшь по одному? В пятёрке анализ выходит {a} вместо {b}.",
     pwPaySub: "Выбери пакет — оплата картой, СБП или звёздами на следующем шаге. Или возвращайся на следующей неделе за бесплатным.",
     pwPaid: "Я оплатил — показать результат",
+    payPending: "Платёж ещё идёт, обычно до 3–4 минут. Мы проверяем сами, разбор запустится, как только он придёт.",
+    tzUseBal: "Открыть за анализ с баланса (осталось: {n})",
     pwChecking: "Проверяю…",
     packP1: "1 анализ", packP5: "5 анализов", perUnit: "за анализ", bestValue: "выгоднее", packH1: "Безлимит на час", packD1: "Безлимит на день", packM1: "Безлимит на месяц", packGpdf: "Гайд (PDF)",
     waitTg: "Жду подтверждения в Telegram…",
@@ -4501,12 +4505,15 @@ function buyPack(pack, btn, payMethod) {
       window.location.href = d.link;
     }
     // Поллим баланс — после возврата из Telegram чип обновится сам.
+    // 12.12.2026: вебхуков Lava нет, платёж подбирает lavaPoll раз в 3 минуты, — 2 минут опроса не хватало:
+    // человек возвращался, а разбор так и не запускался. Опрос 10 минут на всех путях.
+    _payStartedAt = Date.now();
     var tries = 0;
     var iv = setInterval(function(){
       refreshAccount();
       var pw = document.getElementById("paywall");
       if (pw && !pw.classList.contains("hidden")) pwRecheck(true);
-      if (++tries >= (win ? 120 : 24)) clearInterval(iv);   // оплата во вкладке может занять минуты
+      if (++tries >= 120) clearInterval(iv);
     }, 5000);
   }).catch(function(){ if (win) win.close(); if (btn) { btn.disabled = false; btn.textContent = t("netErr"); } });
 }
@@ -4919,6 +4926,8 @@ function showPaywall(state, st, mode) {
         btn(methodNames[m] + " — " + was + " " + payPrice(id, p, m) + unitOf(m), "pw-btn pw-btn-main", function (b) { buyPack(id, b, m); });
       });
       if (home !== renderPro) btn(t("pwBack"), "pw-btn pw-btn-ghost", function(){ home(); });
+      // Вернулся с оплаты на этот же экран — раньше «Я оплатил» был только на предыдущем.
+      if (home !== renderPro) paidBtn();
       if (avail.indexOf("rub") >= 0 || avail.indexOf("sbp") >= 0) {
         var trust = document.createElement("p");
         trust.className = "gate-hint pw-tz-note"; trust.textContent = t("pwTrust");
@@ -4951,7 +4960,7 @@ function showPaywall(state, st, mode) {
       btn(packNames[id] + " — " + was + " " + price + per + top, "pw-btn pw-btn-main", function(){ picked(); showMethods(id); });
     }
     function paidBtn() {
-      btn(t("pwPaid"), "pw-btn pw-btn-ghost", function(b){
+      btn(t("pwPaid"), "pw-btn pw-btn-ghost pw-paid", function(b){
         b.textContent = t("pwChecking"); pwRecheck();
       });
     }
@@ -4983,6 +4992,9 @@ function showPaywall(state, st, mode) {
       actions.innerHTML = "";
       title.textContent = t("tzTitle");
       sub.innerHTML = "";
+      // Анализ уже на балансе (оплатил, а разбор не запустился; осталось от пятёрки) — раньше снова просили заплатить.
+      var unlim = st && st.unlimUntil && st.unlimUntil > Date.now();
+      if (st && (st.credits > 0 || unlim)) btn(t("tzUseBal").replace("{n}", unlim ? "∞" : st.credits), "pw-btn pw-btn-main", function(){ hidePaywall(); runAfterGate(); });
       var what = document.createElement("span");
       what.textContent = t("tzWhat");
       var ul = document.createElement("ul");
@@ -5031,6 +5043,7 @@ function hidePaywall() {
 }
 
 // Перепроверка доступа (свежая проверка подписки) → генерим или обновляем пейволл.
+var _payStartedAt = 0;
 function pwRecheck(silent) {
   if (_gateBusy) return;
   _gateBusy = true;
@@ -5041,6 +5054,11 @@ function pwRecheck(silent) {
     if (st.subscribed && _pwSubSeen) fmStep("sub_ok");
     var ok = _proWanted ? st.proLeft > 0 : ((st.unlimUntil && st.unlimUntil > Date.now()) || st.freeLeft > 0 || st.credits > 0);
     if (ok) { hidePaywall(); runAfterGate(); }
+    else if (!silent && Date.now() - _payStartedAt < 15 * 60000) {
+      // Нажал «Я оплатил», а платёж ещё не дошёл: раньше снова рисовался экран с ценой — выглядело как «не прошло».
+      toast(t("payPending"), 7000);
+      var pb = document.querySelector("#pwActions .pw-paid"); if (pb) pb.textContent = t("pwPaid");
+    }
     else if (!silent) {
       // После входа гейт подписки или оплаты тоже считаем: раньше их видели только те, кто пришёл уже залогиненным.
       var gs = !st.subscribed && !st.guest ? "sub" : "pay";
@@ -5050,6 +5068,11 @@ function pwRecheck(silent) {
   }).catch(function(){ _gateBusy = false; });
 }
 
+// Вернулся из приложения банка или из Lava — сразу проверить оплату, не ждать следующего тика опроса.
+document.addEventListener("visibilitychange", function () {
+  var pw = document.getElementById("paywall");
+  if (document.visibilityState === "visible" && _payStartedAt && pw && !pw.classList.contains("hidden")) pwRecheck(true);
+});
 (function initPaywall() {
   var x = document.getElementById("pwClose");
   if (x) x.addEventListener("click", function(){
