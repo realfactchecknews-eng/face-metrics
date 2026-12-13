@@ -208,6 +208,7 @@ export default {
     ctx.waitUntil(unameSeed(env).catch(() => {}));
     ctx.waitUntil(winbackCron(env));
     ctx.waitUntil(checkOpenRouterBalance(env));
+    ctx.waitUntil(eveningDigest(env).catch(e => console.log('digest fail', String(e))));
     ctx.waitUntil(weekPostCron(env).catch(e => console.log('week post fail', String(e))));
   },
 };
@@ -1438,6 +1439,38 @@ async function orText(env) {
     lines.push(`7 дней: ${$(c.used - snap[2])}, в среднем ${$(per)} в день` + (per > 0 ? ` → хватит дней на ${Math.floor(left / per)}` : ''));
   } else lines.push('История по дням копится с 13.12.2026, неделя будет видна с 20.12.');
   return lines.join('\n');
+}
+
+// Вечерняя сводка (13.12.2026): в 21:00 МСК выручка за 24 часа из translog и остаток OpenRouter.
+// Получатели — id через запятую в KV `digest:to` (ники в публичный код не кладём).
+// /digest в боте присылает сводку сразу и в свой чат, без пометки «отправлено» и без сдвига отметки расхода.
+async function digestText(env, keepMark) {
+  const since = Date.now() - 864e5, sum = {}, packs = {};
+  const tl = (await getList(env, 'translog')).filter((t) => t && t.ts > since);
+  for (const t of tl) {
+    sum[t.currency] = (sum[t.currency] || 0) + (+t.amount || 0);
+    packs[t.pack] = (packs[t.pack] || 0) + 1;
+  }
+  const money = Object.entries(sum).map(([cur, v]) => cur === 'RUB' ? `${Math.round(v)} ₽` : cur === 'XTR' ? `${v} ⭐` : `${v} ${cur}`).join(' + ') || '0 ₽';
+  const lines = [`🌙 Сводка за 24 часа`, `Покупок: ${tl.length} · ${money}`];
+  if (tl.length) lines.push(Object.entries(packs).sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ×${n}`).join(', '));
+  const c = await orCredits(env);
+  if (c) {
+    const prev = await env.RATE_LIMIT.get('digest:orused');
+    const spent = prev != null ? ` · за сутки −$${(c.used - +prev).toFixed(2)}` : '';
+    lines.push(`OpenRouter: осталось $${(c.total - c.used).toFixed(2)}${spent}`);
+    if (!keepMark) await env.RATE_LIMIT.put('digest:orused', String(c.used));
+  } else lines.push('OpenRouter: не ответил');
+  return lines.join('\n');
+}
+async function eveningDigest(env) {
+  if (new Date().getUTCHours() !== 18) return;
+  const to = String(await env.RATE_LIMIT.get('digest:to') || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const flag = `digest:sent:${orDay()}`;
+  if (!to.length || await env.RATE_LIMIT.get(flag)) return;
+  await env.RATE_LIMIT.put(flag, '1', { expirationTtl: 60 * 60 * 48 });
+  const text = await digestText(env, false);
+  for (const id of to) await tgApi(env, 'sendMessage', { chat_id: id, text }).catch(() => {});
 }
 
 // Вызывается раз в час из scheduled() — если срок активного розыгрыша истёк, сам разыгрывает
@@ -2878,6 +2911,11 @@ async function tgWebhook(request, env, ctx) {
   if (text.startsWith('/funnel') && await isAdminUser(env, msg.from)) {
     const days = Math.min(Math.max(parseInt(text.split(/\s+/)[1], 10) || 7, 1), 90);
     await tgApi(env, 'sendMessage', { chat_id: chat, text: await funnelText(env, days) });
+    return new Response('ok');
+  }
+
+  if ((text === '/digest' || text.startsWith('/digest@')) && await isAdminUser(env, msg.from)) {
+    await tgApi(env, 'sendMessage', { chat_id: chat, text: await digestText(env, true) });
     return new Response('ok');
   }
 
