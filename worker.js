@@ -1387,16 +1387,25 @@ function giveawayResultsPost(r) {
 // предупреждение, когда осталось меньше OR_LOW_BALANCE_USD. orLowBalanceAlerted — чтобы не
 // спамить каждый час, пока баланс не пополнят (флаг сам снимается, когда баланс снова в норме).
 const OR_LOW_BALANCE_USD = 3;
-async function checkOpenRouterBalance(env) {
-  if (!env.OPENROUTER_API_KEY) return;
-  let r;
+async function orCredits(env) {
+  if (!env.OPENROUTER_API_KEY) return null;
   try {
-    r = await fetch('https://openrouter.ai/api/v1/credits', {
+    const r = await fetch('https://openrouter.ai/api/v1/credits', {
       headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}` },
     }).then(x => x.json());
-  } catch { return; }
-  const total = r?.data?.total_credits, used = r?.data?.total_usage;
-  if (typeof total !== 'number' || typeof used !== 'number') return;
+    const total = r?.data?.total_credits, used = r?.data?.total_usage;
+    return typeof total === 'number' && typeof used === 'number' ? { total, used } : null;
+  } catch { return null; }
+}
+const orDay = (shift = 0) => new Date(Date.now() - shift * 864e5).toISOString().slice(0, 10);
+async function checkOpenRouterBalance(env) {
+  const c = await orCredits(env);
+  if (!c) return;
+  const { total, used } = c;
+  // Расход по дням (13.12.2026): первое за сутки (UTC) показание total_usage. Крон часовой,
+  // поэтому граница дня плывёт до часа — для «сколько ушло за день» хватает.
+  const dk = `orused:${orDay()}`;
+  if (!(await env.RATE_LIMIT.get(dk))) await env.RATE_LIMIT.put(dk, String(used), { expirationTtl: 60 * 60 * 24 * 120 });
   const remaining = total - used;
   if (remaining > OR_LOW_BALANCE_USD) {
     await env.RATE_LIMIT.delete('orLowBalanceAlerted');
@@ -1408,6 +1417,27 @@ async function checkOpenRouterBalance(env) {
   for (const adminId of adminIds(env)) {
     await tgApi(env, 'sendMessage', { chat_id: adminId, text }).catch(() => {});
   }
+}
+
+// /or — баланс и расход OpenRouter. «На 100 результатов» грубо: в расходе все запросы к ИИ
+// (бот, дуэль, «Ведение», Pro, запасные модели), а в делителе только результаты сайта.
+async function orText(env) {
+  const c = await orCredits(env);
+  if (!c) return 'OpenRouter не ответил или ключ не задан.';
+  const snap = await Promise.all([0, 1, 7].map((d) => env.RATE_LIMIT.get(`orused:${orDay(d)}`).then((v) => v == null ? null : +v)));
+  const res = +(await env.RATE_LIMIT.get(`fn:${orDay(1)}:result`) || 0);
+  const $ = (x) => `$${x.toFixed(2)}`;
+  const left = c.total - c.used, lines = [`💳 OpenRouter\nОсталось: ${$(left)} (всего пополнено ${$(c.total)})`];
+  if (snap[0] != null) lines.push(`Сегодня (с 00 UTC): ${$(c.used - snap[0])}`);
+  if (snap[0] != null && snap[1] != null) {
+    const y = snap[0] - snap[1];
+    lines.push(`Вчера: ${$(y)}` + (res ? ` · результатов на сайте ${res}, ≈${$(y / res * 100)} на 100` : ''));
+  }
+  if (snap[2] != null) {
+    const per = (c.used - snap[2]) / 7;
+    lines.push(`7 дней: ${$(c.used - snap[2])}, в среднем ${$(per)} в день` + (per > 0 ? ` → хватит дней на ${Math.floor(left / per)}` : ''));
+  } else lines.push('История по дням копится с 13.12.2026, неделя будет видна с 20.12.');
+  return lines.join('\n');
 }
 
 // Вызывается раз в час из scheduled() — если срок активного розыгрыша истёк, сам разыгрывает
@@ -2848,6 +2878,11 @@ async function tgWebhook(request, env, ctx) {
   if (text.startsWith('/funnel') && await isAdminUser(env, msg.from)) {
     const days = Math.min(Math.max(parseInt(text.split(/\s+/)[1], 10) || 7, 1), 90);
     await tgApi(env, 'sendMessage', { chat_id: chat, text: await funnelText(env, days) });
+    return new Response('ok');
+  }
+
+  if ((text === '/or' || text.startsWith('/or ') || text.startsWith('/or@')) && await isAdminUser(env, msg.from)) {
+    await tgApi(env, 'sendMessage', { chat_id: chat, text: await orText(env) });
     return new Response('ok');
   }
 

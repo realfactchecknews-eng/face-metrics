@@ -1,0 +1,13 @@
+import fs from 'fs';
+const src = fs.readFileSync(new URL("./worker.js", import.meta.url), 'utf8');
+const cut = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
+const code = cut('async function orCredits', 'async function checkOpenRouterBalance') + cut('async function orText', '// Вызывается раз в час');
+const kv = new Map();
+const env = { OPENROUTER_API_KEY: 'x', RATE_LIMIT: { get: async (k) => kv.get(k) ?? null } };
+const day = (d) => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10);
+kv.set(`orused:${day(0)}`, '100'); kv.set(`orused:${day(1)}`, '96'); kv.set(`orused:${day(7)}`, '72'); kv.set(`fn:${day(1)}:result`, '356');
+globalThis.fetch = async () => ({ json: async () => ({ data: { total_credits: 150, total_usage: 101.5 } }) });
+const orText = new Function(code + '; return orText;')();
+const t = await orText(env); console.log(t);
+if (!t.includes('Осталось: $48.50') || !t.includes('Сегодня (с 00 UTC): $1.50') || !t.includes('Вчера: $4.00') || !t.includes('7 дней: $29.50')) throw new Error('bad');
+console.log('ok');
