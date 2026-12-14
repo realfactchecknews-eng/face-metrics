@@ -208,6 +208,7 @@ export default {
     ctx.waitUntil(unameSeed(env).catch(() => {}));
     ctx.waitUntil(winbackCron(env));
     ctx.waitUntil(checkOpenRouterBalance(env));
+    ctx.waitUntil(siteAssetsCheck(env).catch(e => console.log('assets check fail', String(e))));
     ctx.waitUntil(eveningDigest(env).catch(e => console.log('digest fail', String(e))));
     ctx.waitUntil(weekPostCron(env).catch(e => console.log('week post fail', String(e))));
   },
@@ -1399,6 +1400,31 @@ async function orCredits(env) {
   } catch { return null; }
 }
 const orDay = (shift = 0) => new Date(Date.now() - shift * 864e5).toISOString().slice(0, 10);
+// Раз в час: файлы сайта, без которых не работает скан, приходят целыми. 13-14.12.2026 GitHub Pages
+// отдавал их браузерам пустыми (gzip-копии нулевой длины): деплой зелёный, сайт открывается, а скан
+// падает с MP на каждом фото, и никто не знает до жалобы. Деплой проверяет то же самое и пересобирает
+// сайт (job verify в deploy.yml); здесь — сообщение админам, если файл сломался в любой другой момент.
+const SITE_ASSETS = ['vendor/mediapipe/vision_bundle.mjs', 'vendor/mediapipe/face_landmarker.task',
+  'vendor/mediapipe/wasm/vision_wasm_internal.js', 'vendor/mediapipe/wasm/vision_wasm_internal.wasm', 'app.js', 'pro.js'];
+async function assetLooksWhole(url, min = 1000) {
+  const r = await fetch(url, { headers: { 'Accept-Encoding': 'gzip, br' } });
+  if (!r.ok || !r.body) return false;
+  // Большие файлы целиком не качаем: пустой ответ виден по первым килобайтам.
+  const rd = r.body.getReader();
+  let got = 0;
+  while (got < min) { const { done, value } = await rd.read(); if (done) break; got += value.length; }
+  rd.cancel().catch(() => {});
+  return got >= min;
+}
+async function siteAssetsCheck(env) {
+  const bad = [];
+  for (const f of SITE_ASSETS) if (!(await assetLooksWhole(`https://facerate.ru/${f}`).catch(() => false))) bad.push(f);
+  if (!bad.length || await env.RATE_LIMIT.get('assetalert')) return;
+  await env.RATE_LIMIT.put('assetalert', '1', { expirationTtl: 6 * 3600 });   // не чаще раза в 6 часов
+  const text = `⚠️ Сайт отдаёт битые файлы, скан может не работать:\n${bad.join('\n')}\n\nЛечится пересборкой Pages: Actions → Deploy to GitHub Pages → Run workflow (или gh workflow run deploy.yml --ref master).`;
+  for (const adminId of adminIds(env)) await tgApi(env, 'sendMessage', { chat_id: adminId, text }).catch(() => {});
+}
+
 async function checkOpenRouterBalance(env) {
   const c = await orCredits(env);
   if (!c) return;
@@ -7154,6 +7180,8 @@ const FUNNEL_STEPS = [
   ['pro_up_pick', 'Выбрали доплату до Pro'], ['pro_open', 'Открыли Pro-разбор'],
   ['gp_show', 'Гейт с покупкой без TG'], ['gp_pay', 'Выбрали «без Telegram»'], ['auth_ok_g', 'Вошли через TG (вариант)'],
   ['gp_link', 'Гость привязал Telegram'],
+  // 14.12.2026: скан взял MediaPipe с запасного адреса (vendor пришёл битым, см. siteAssetsCheck).
+  ['mp_cdn', 'Скан с запасного адреса'],
   ['fg_start', 'Бесплатный балл без входа (A/B)'],
   // 11.12.2026: вызов другу (challengeApi). Создали ссылку → друг открыл → друг получил свой балл.
   ['ch_make', 'Вызов: создали ссылку'], ['ch_open', 'Вызов: друг открыл'], ['ch_done', 'Вызов: друг получил балл'],

@@ -1084,18 +1084,24 @@ function stopAIHUD(cardId) {
 // 468/478-point mesh lands accurately on the face. Same canonical topology
 // as legacy FaceMesh, so all landmark indices below stay valid.
 const TASKS_VISION = "./vendor/mediapipe/vision_bundle.mjs";
-async function initFaceLandmarker() {
-  if (faceLandmarker) return faceLandmarker;
-  const vision = await import(TASKS_VISION);
-  const fileset = await vision.FilesetResolver.forVisionTasks(
-    "./vendor/mediapipe/wasm"
-  );
-  MESH3D_EDGES = vision.FaceLandmarker.FACE_LANDMARKS_TESSELATION.map(function (e) { return [e.start, e.end]; });
-  window._fmFL = vision.FaceLandmarker;   // контуры и овал лица для досье
-  window._fmVision = vision; window._fmFileset = fileset;   // отделение человека от фона в досье
-  faceLandmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
+// Запасной адрес (14.12.2026): 13-14.12 GitHub Pages отдавал браузерам пустые файлы vendor (gzip-копии
+// нулевой длины), и почти каждый скан падал с MP. jsDelivr — та же tasks-vision 0.10.35, байт в байт с
+// vendor; модель — у Google.
+// ponytail: «latest» у модели 14.12 совпадает с нашей face_landmarker.task; если Google её обновит,
+// запасной путь получит новую модель — для аварийного режима терпимо, иначе положить копию рядом с jsDelivr.
+var MP_LOCAL = { lib: TASKS_VISION, wasm: "./vendor/mediapipe/wasm", model: "./vendor/mediapipe/face_landmarker.task" };
+var MP_CDN = {
+  lib: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/vision_bundle.mjs",
+  wasm: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm",
+  model: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task",
+};
+async function buildFaceLandmarker(src) {
+  const vision = await import(src.lib);
+  // Пустой файл импортируется без ошибки, просто без экспортов: тогда здесь TypeError, и уходим на запасной.
+  const fileset = await vision.FilesetResolver.forVisionTasks(src.wasm);
+  const fl = await vision.FaceLandmarker.createFromOptions(fileset, {
     baseOptions: {
-      modelAssetPath: "./vendor/mediapipe/face_landmarker.task",
+      modelAssetPath: src.model,
     },
     runningMode: "IMAGE",
     numFaces: 1,
@@ -1104,6 +1110,20 @@ async function initFaceLandmarker() {
     // разница между людьми, и без поправки замер об этом молчит.
     outputFacialTransformationMatrixes: true,
   });
+  MESH3D_EDGES = vision.FaceLandmarker.FACE_LANDMARKS_TESSELATION.map(function (e) { return [e.start, e.end]; });
+  window._fmFL = vision.FaceLandmarker;   // контуры и овал лица для досье
+  window._fmVision = vision; window._fmFileset = fileset;   // отделение человека от фона в досье
+  return fl;
+}
+async function initFaceLandmarker() {
+  if (faceLandmarker) return faceLandmarker;
+  try {
+    faceLandmarker = await buildFaceLandmarker(MP_LOCAL);
+  } catch (e) {
+    console.warn("MediaPipe from vendor failed, trying CDN", e);
+    fmStep("mp_cdn");
+    faceLandmarker = await buildFaceLandmarker(MP_CDN);
+  }
   return faceLandmarker;
 }
 

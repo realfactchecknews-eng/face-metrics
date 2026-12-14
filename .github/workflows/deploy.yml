@@ -55,3 +55,37 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # 13-14.12.2026 Pages отдавал браузерам пустые gzip-копии части файлов (деплой зелёный, скан падал с MP
+  # у всех). Скачиваем ключевые файлы так, как их качает браузер, и сверяем с репо. CDN после деплоя
+  # может до 10 минут отдавать прошлую версию, поэтому повторяем. Не сошлось — пересобираем один раз
+  # (только для push, чтобы не зациклиться) и роняем job: GitHub пришлёт письмо, воркер напишет в бот.
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Files are served whole
+        run: |
+          files="index.html app.js pro.js style.css assets/demo-face.json vendor/mediapipe/vision_bundle.mjs vendor/mediapipe/face_landmarker.task vendor/mediapipe/wasm/vision_wasm_internal.js vendor/mediapipe/wasm/vision_wasm_internal.wasm"
+          for try in $(seq 1 24); do
+            bad=""
+            for f in $files; do
+              want=$(sha256sum "$f" | cut -c1-64)
+              got=$(curl -s --compressed -H 'Accept-Encoding: gzip, deflate, br' "https://facerate.ru/$f" | sha256sum | cut -c1-64)
+              [ "$want" = "$got" ] || bad="$bad $f"
+            done
+            if [ -z "$bad" ]; then echo "all files whole"; exit 0; fi
+            echo "try $try, not matching:$bad"
+            sleep 30
+          done
+          echo "::error::served broken or stale:$bad"
+          exit 1
+      - name: Redeploy once
+        if: failure() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --ref master -R "${{ github.repository }}"
