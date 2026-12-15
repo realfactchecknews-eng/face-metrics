@@ -5167,15 +5167,9 @@ function guestPayOn() {
    заводим гостя и сразу делаем бесплатный разбор (балл, тир, 2 категории) — воркер даёт гостю
    один в неделю и не больше GUEST_FREE_PER_IP на IP в сутки. Шаг fg_start; покупки помечены
    :f1 / :f0 в src. Решать по покупкам на 100 гейтов (fg_start против gate_auth − fg_start). */
-var FREEGUEST_SHARE = 0.5;
-function freeGuestOn() {
-  if (TG_MINI) return false;
-  try {
-    var v = localStorage.getItem("fm-freeg");
-    if (v !== "1" && v !== "0") { v = Math.random() < FREEGUEST_SHARE ? "1" : "0"; localStorage.setItem("fm-freeg", v); }
-    return v === "1";
-  } catch (e) { return false; }
-}
+// A/B закрыт 15.12.2026: без входа покупали в ~3.5 раза реже (3 против 11 покупок), подписки падали.
+// Метка fm-freeg у старых посетителей остаётся только для разметки покупок (freeGuestTag).
+function freeGuestOn() { return false; }
 function freeGuestTag() { try { var v = localStorage.getItem("fm-freeg"); return v === "1" || v === "0" ? ":f" + v : ""; } catch (e) { return ""; } }
 function guestFreeStart() {
   fmStep("fg_start");
