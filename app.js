@@ -103,6 +103,7 @@ var I18N = {
     toneInfoBody: "Only the wording. The score, the tier and every category number are worked out by the same neutral analysis and do not move \u2014 we measured that and built it so on purpose. What changes is the voice: no courtesy compliments, no softening, jabs about features, haircut and style. The verdict is the same, the delivery is not. It takes a few seconds longer, because the report is rewritten in a second pass.",
     toneInfoClose: "Got it",
     potBtn: "Get the 90-day plan →",
+    potBtnTz: "How to get to {max} — in the full report →", potTzNote: "Which features hold your score down and what to do about each one.",
     potBtnOwned: "Open coaching →",
     detailEyebrow: "DETAILED BREAKDOWN",
     pwEyebrow: "SCAN COMPLETE",
@@ -271,6 +272,7 @@ var I18N = {
     toneInfoBody: "\u0422\u043e\u043b\u044c\u043a\u043e \u0444\u043e\u0440\u043c\u0443\u043b\u0438\u0440\u043e\u0432\u043a\u0438. \u0411\u0430\u043b\u043b, \u0442\u0438\u0440 \u0438 \u0432\u0441\u0435 \u0446\u0438\u0444\u0440\u044b \u043f\u043e \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0438\u044f\u043c \u0441\u0447\u0438\u0442\u0430\u0435\u0442 \u043e\u0434\u0438\u043d \u0438 \u0442\u043e\u0442 \u0436\u0435 \u043d\u0435\u0439\u0442\u0440\u0430\u043b\u044c\u043d\u044b\u0439 \u0440\u0430\u0437\u0431\u043e\u0440, \u0438 \u043e\u0442 \u0442\u0443\u043c\u0431\u043b\u0435\u0440\u0430 \u043e\u043d\u0438 \u043d\u0435 \u0434\u0432\u0438\u0433\u0430\u044e\u0442\u0441\u044f \u2014 \u044d\u0442\u043e \u0437\u0430\u043c\u0435\u0440\u0435\u043d\u043e \u0438 \u0441\u0434\u0435\u043b\u0430\u043d\u043e \u0441\u043f\u0435\u0446\u0438\u0430\u043b\u044c\u043d\u043e. \u041c\u0435\u043d\u044f\u0435\u0442\u0441\u044f \u043f\u043e\u0434\u0430\u0447\u0430: \u0431\u0435\u0437 \u0434\u0435\u0436\u0443\u0440\u043d\u044b\u0445 \u043a\u043e\u043c\u043f\u043b\u0438\u043c\u0435\u043d\u0442\u043e\u0432, \u0431\u0435\u0437 \u0441\u043c\u044f\u0433\u0447\u0435\u043d\u0438\u0439, \u0441 \u043f\u043e\u0434\u043a\u043e\u043b\u0430\u043c\u0438 \u043f\u0440\u043e \u0447\u0435\u0440\u0442\u044b \u043b\u0438\u0446\u0430, \u0441\u0442\u0440\u0438\u0436\u043a\u0443 \u0438 \u0441\u0442\u0438\u043b\u044c. \u0412\u0435\u0440\u0434\u0438\u043a\u0442 \u0442\u043e\u0442 \u0436\u0435, \u0442\u043e\u043d \u0434\u0440\u0443\u0433\u043e\u0439. \u0417\u0430\u043d\u0438\u043c\u0430\u0435\u0442 \u043d\u0430 \u043d\u0435\u0441\u043a\u043e\u043b\u044c\u043a\u043e \u0441\u0435\u043a\u0443\u043d\u0434 \u0434\u043e\u043b\u044c\u0448\u0435: \u043e\u0442\u0447\u0451\u0442 \u043f\u0435\u0440\u0435\u043f\u0438\u0441\u044b\u0432\u0430\u0435\u0442\u0441\u044f \u0432\u0442\u043e\u0440\u044b\u043c \u043f\u0440\u043e\u0445\u043e\u0434\u043e\u043c.",
     toneInfoClose: "\u041f\u043e\u043d\u044f\u0442\u043d\u043e",
     potBtn: "Забрать план на 90 дней →",
+    potBtnTz: "Как дойти до {max} — в полном разборе →", potTzNote: "Какие черты тянут балл вниз и что делать с каждой.",
     potBtnOwned: "Открыть ведение →",
     detailEyebrow: "ДЕТАЛЬНЫЙ АНАЛИЗ",
     pwEyebrow: "СКАНИРОВАНИЕ ЗАВЕРШЕНО",
@@ -2872,7 +2874,7 @@ function shortRecs(recs) {
     .slice(0, 3);
 }
 
-function renderPotential(parsed) {
+function renderPotential(parsed, isTeaser) {
   var box = document.getElementById("potentialBox");
   if (!box) return;
   var pot = computePotential(parsed);
@@ -2891,13 +2893,18 @@ function renderPotential(parsed) {
     '</div>' +
     '<p class="pot-note">' + t("potNote") + '</p>' +
     (recs.length ? '<ul class="pot-list"><li>' + recs.map(esc).join('</li><li>') + '</li></ul>' : '') +
-    '<button id="potGuideBtn" class="pot-btn" type="button">' + t(owned ? "potBtnOwned" : "potBtn") + '</button>';
+    (isTeaser ? '<p class="pot-note">' + t("potTzNote") + '</p>' : '') +
+    '<button id="potGuideBtn" class="pot-btn" type="button">' +
+      (isTeaser ? t("potBtnTz").replace("{max}", pot.max.toFixed(1)) : t(owned ? "potBtnOwned" : "potBtn")) + '</button>';
   box.classList.remove("hidden");
   var b = document.getElementById("potGuideBtn");
   // Ведём в раздел «Ведение», а не на счёт: там уже есть и описание того, что входит,
   // и выбор способа оплаты. Прямой buyPack выставлял счёт сразу в звёздах, без выбора,
   // и предлагал купить гайд тем, у кого он уже куплен.
+  // 15.12.2026: на бесплатном разборе кнопка ведёт на полный разбор за 79 ₽, а не на гайд за 399:
+  // тариф после разбора выбирали 0.7% (21 из 2846 за неделю), а «потенциал» — самый сильный крючок.
   if (b) b.addEventListener("click", function(){
+    if (isTeaser) { fmStep("pot_pick"); openTeaserPaywall(); return; }
     if (window.fmOpenView) window.fmOpenView("progress");
   });
 }
@@ -3027,7 +3034,7 @@ function renderAIReport(text, skipSideEffects, isTeaser) {
     var vb = document.getElementById("videoBtn");
     if (vb) vb.classList.remove("hidden");
   }
-  renderPotential(parsed);
+  renderPotential(parsed, isTeaser);
 
   // Отчёт готов — звук, сохранение, кнопка «Поделиться».
   // skipSideEffects=true при восстановлении сохранённого отчёта после рефреша страницы —
