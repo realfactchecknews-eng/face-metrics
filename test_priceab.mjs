@@ -78,3 +78,15 @@ const report=await w.priceReport(env);
 assert.match(report,/A · выдано 1, полных 7 дней 1[^]*RUB 63.00[^]*B · выдано 1, полных 7 дней 1[^]*RUB 79.00/);
 assert(!report.includes('p5 1'));
 console.log('price experiment OK');
+const app=readFileSync('app.js','utf8');
+const pricing=app.match(/    function payPrice\([\s\S]*?\n    }/)[0];
+const quote=new Function('st','offerPrice','rawPrice','offerPct',pricing+';return payPrice;');
+for(const pct of [0,20]){
+  const price=quote({creditPct:{p1:pct,p5:20}},(v,p)=>Math.round(v*(100-p)/100),p=>p,20);
+  assert.equal(price('p1',79,'rub'),pct?63:79);
+  assert.equal(price('p5',149,'sbp'),119);
+}
+const methods=app.match(/    function showMethods\([\s\S]*?\n    }/)[0];
+assert(!methods.includes('st.creditPct'));
+const buyBlock=app.slice(app.indexOf('function buyPack('),app.indexOf('fmStep("invoice_ok")'));
+assert(buyBlock.indexOf('price_changed')>=0 && buyBlock.indexOf('price_changed')<buyBlock.indexOf('d.error || !d.link'));
