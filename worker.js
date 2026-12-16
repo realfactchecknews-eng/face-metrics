@@ -495,12 +495,12 @@ async function analyze(request, env) {
   else if (body.compare && credits > 0) {
     // Кредиты есть, но на дуэль не хватает — это отдельный случай: человек видит баланс
     // и без объяснения решит, что дуэль сломалась.
-    return json({ error: 'pay', text: `Дуэль стоит ${cost} анализа, а на счету ${credits}. Пополни счёт, чтобы сравнить лица.`, cost, creditsLeft: credits, packs: PACKS, methods: enabledMethods(env), saleEndsAt: Date.now() < SALE_ENDS_AT ? SALE_ENDS_AT : 0, offerEndsAt: await resultOfferUntil(env, tgid), offerPct: RESULT_OFFER_PCT });
+    return json({ error: 'pay', text: `Дуэль стоит ${cost} анализа, а на счету ${credits}. Пополни счёт, чтобы сравнить лица.`, cost, creditsLeft: credits, packs: PACKS, methods: enabledMethods(env), saleEndsAt: Date.now() < SALE_ENDS_AT ? SALE_ENDS_AT : 0, ...await creditQuote(env, tgid) });
   }
   else if (!subscribed && !isGuestId(tgid)) {
     return json({ error: 'sub', text: 'Подпишись на канал ' + CHANNEL + ' — это даёт 1 бесплатный анализ в неделю.', channel: CHANNEL });
   } else {
-    return json({ error: 'pay', text: body.compare ? `Дуэль стоит ${cost} анализа. Купи кредиты, чтобы сравнить лица.` : isGuestId(tgid) ? 'Выбери пакет, чтобы узнать балл.' : 'Бесплатный анализ уже использован. Купи кредиты, чтобы продолжить.', packs: PACKS, methods: isGuestId(tgid) ? guestMethods(env) : enabledMethods(env), guest: isGuestId(tgid), saleEndsAt: Date.now() < SALE_ENDS_AT ? SALE_ENDS_AT : 0, offerEndsAt: await resultOfferUntil(env, tgid), offerPct: RESULT_OFFER_PCT });
+    return json({ error: 'pay', text: body.compare ? `Дуэль стоит ${cost} анализа. Купи кредиты, чтобы сравнить лица.` : isGuestId(tgid) ? 'Выбери пакет, чтобы узнать балл.' : 'Бесплатный анализ уже использован. Купи кредиты, чтобы продолжить.', packs: PACKS, methods: isGuestId(tgid) ? guestMethods(env) : enabledMethods(env), guest: isGuestId(tgid), saleEndsAt: Date.now() < SALE_ENDS_AT ? SALE_ENDS_AT : 0, ...await creditQuote(env, tgid) });
   }
   // Тизер (урезанный отчёт) — только для новичков, которые никогда не покупали.
   // Те, кто хоть раз покупал, получают ПОЛНЫЙ бесплатный анализ раз в 3 дня — бонус лояльности.
@@ -553,7 +553,7 @@ async function analyze(request, env) {
       console.log('AI cache hit', JSON.stringify({ tgid, isTeaser, mode, lang: body.lang || 'en' }));
       return json({
         text: hit, mode: 'cached', cached: true, teaser: isTeaser,
-        offerEndsAt: isTeaser ? await startResultOffer(env, tgid) : 0, offerPct: RESULT_OFFER_PCT,
+        offerEndsAt: isTeaser ? await startResultOffer(env, tgid, body.priceVersion) : 0, offerPct: RESULT_OFFER_PCT,
         creditsLeft: paid.creditsLeft, freeLeft: Math.max(0, paid.freeLeft),
         subscribed, cashback: paid.cashback,
       });
@@ -824,7 +824,7 @@ async function analyze(request, env) {
   if (!buyer && (mode === 'free' || mode === 'holder')) await wbEnqueue(env, tgid).catch(() => {});
 
   const rates = ratesP ? await ratesP : null;
-  const offerEndsAt = isTeaser ? await startResultOffer(env, tgid) : 0;
+  const offerEndsAt = isTeaser ? await startResultOffer(env, tgid, body.priceVersion) : 0;
   return json({ text, mode, teaser: isTeaser, creditsLeft, freeLeft, subscribed, cashback, rates, offerEndsAt, offerPct: RESULT_OFFER_PCT });
 }
 
@@ -1062,7 +1062,7 @@ async function statusFor(env, user, token, fresh) {
     guest: isGuestId(user.id),
     saleEndsAt: Date.now() < SALE_ENDS_AT ? SALE_ENDS_AT : 0,
     unlimUntil: unlimUntil > Date.now() ? unlimUntil : 0,
-    offerEndsAt: await resultOfferUntil(env, user.id), offerPct: RESULT_OFFER_PCT,
+    ...await creditQuote(env, user.id),
     // Pro: сколько открыть, и цена с доплатой/оффером — сайт показывает её как есть, не считая сам.
     proLeft: parseInt(await env.RATE_LIMIT.get(`pro:${user.id}`) || '0', 10),
     proPct: await buyerDiscountPct(env, user.id, 'pro'),
@@ -1519,6 +1519,11 @@ async function checkGiveawayDraw(env) {
 }
 
 // ─────────────────────────── Stars-платежи ───────────────────────────
+function invoiceAmount(pack, method, pct) {
+  if (method === 'stars') return applyDiscount(pack.stars, pct);
+  if (method === 'rub' || method === 'sbp') return Math.max(LAVA_MIN_RUB, applyDiscount(pack.lavaRub, pct));
+  return applyDiscount(pack.rub, pct);
+}
 async function buy(request, env) {
   let body; try { body = await request.json(); } catch { return cors('Bad JSON', 400); }
   const sess = await getSession(env, body.token);
@@ -1538,6 +1543,14 @@ async function buy(request, env) {
   await env.RATE_LIMIT.put(`buysrc:${sess.id}`, /^(mini(:ads_\w{1,20})?|site(:d[01])?(:g[01])?(:f[01])?)$/.test(body.src || '') ? body.src : 'site', { expirationTtl: 6 * 3600 });
 
   const discPct = await buyerDiscountPct(env, sess.id, body.pack);
+  if (body.pack === 'p1' || body.pack === 'p5') {
+    const amount = invoiceAmount(pack, method, discPct);
+    if ((body.expectedAmount != null && body.expectedAmount !== amount) ||
+        (body.expectedAmount == null && env.PRICE_TEST_V1 === 'on' && body.pack === 'p1' &&
+         (await env.RATE_LIMIT.get(`resoffer:${sess.id}`) || '').endsWith(':B'))) {
+      return json({ error: 'price_changed' });
+    }
+  }
   // Скидку НЕ гасим здесь: счёт ещё не оплачен. Её гасят вебхуки после реальной оплаты
   // (handlePayment / lavaWebhook / cryptoWebhook) — правку довезли до трёх ботовых путей
   // и забыли в сайтовом. Человек, который открыл счёт и ушёл думать, терял скидку молча.
@@ -1728,6 +1741,9 @@ async function createLavaInvoice(env, tgid, packId, L, discPct = 0, sbp = false)
   if (!offerId) return { ok: false, error: 'оффер для этого тарифа не настроен в Lava.top' };
   const pack = PACKS[packId];
   const dynamic = await lavaOfferIsDynamic(env, offerId);
+  if (!dynamic && (packId === 'p1' || packId === 'p5')) {
+    return { ok: false, error: 'Не удалось подтвердить цену Lava. Повторите позже.' };
+  }
   const body = {
     email: `tg${tgid}@facerate.ru`,
     offerId,
@@ -1738,7 +1754,7 @@ async function createLavaInvoice(env, tgid, packId, L, discPct = 0, sbp = false)
   if (sbp) { body.paymentProvider = 'PAY2ME'; body.paymentMethod = 'SBP'; }
   // Цену задаём сами (pack.lavaRub) — так она всегда совпадает с тем, что показано
   // на сайте/в боте. LAVA_MIN_RUB — их минималка по цене инвойса, ниже нельзя.
-  if (dynamic) body.amount = Math.max(LAVA_MIN_RUB, applyDiscount(pack.lavaRub, discPct));
+  if (dynamic) body.amount = invoiceAmount(pack, sbp ? 'sbp' : 'rub', discPct);
   const r = await fetch('https://gate.lava.top/api/v3/invoice', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Api-Key': env.LAVA_API_KEY },
@@ -2286,19 +2302,19 @@ function saleCountdown(L) {
 // guidePct — персональная скидка на ведение (у владельца PDF-гайда она своя, см.
 // guideUpgradePct). Передаётся отдельно от общей: иначе в списке висело бы 999, а в счёте
 // приходило 599 — то самое расхождение экрана и чека, которое читается как обман.
-function packsKb(method, L, discPct, guidePct = discPct) {
+function packsKb(method, L, discPct, guidePct = discPct, singlePct = discPct) {
   const raw = (p) => method === 'stars' ? p.stars : (method === 'rub' || method === 'sbp') ? (p.lavaRub || p.rub) : p.rub;
   const rawOld = (p) => method === 'stars' ? p.oldStars : (method === 'rub' || method === 'sbp') ? (p.oldLavaRub || p.oldRub) : p.oldRub;
   const unit = (p) => method === 'stars' ? '⭐' : '₽';
   const cardLike = method === 'rub' || method === 'sbp';
-  const pctFor = (id) => (id === 'guide' ? guidePct : discPct);
+  const pctFor = (id) => (id === 'guide' ? guidePct : id === 'p1' ? singlePct : discPct);
   // Цена числом — она же решает порядок тарифов в списке.
   const curPrice = (id) => {
     const base = raw(PACKS[id]);
     const pct = pctFor(id);
     // Lava.top (карта/СБП) не принимает инвойс дешевле LAVA_MIN_RUB ни при какой скидке —
     // если тариф уже на этом полу (самый дешёвый — ровно 50₽), скидка технически неприменима.
-    return pct && !(cardLike && base <= LAVA_MIN_RUB) ? Math.max(1, Math.round(base * (100 - pct) / 100)) : base;
+    return Math.max(cardLike ? LAVA_MIN_RUB : 1, Math.round(base * (100 - pct) / 100));
   };
   const price = (id) => {
     const p = PACKS[id], base = raw(p), cur = curPrice(id);
@@ -2341,11 +2357,11 @@ function packsKb(method, L, discPct, guidePct = discPct) {
   };
   const rows = items.map((x) => [{
     text: `${x.emoji}${packLabel(PACKS[x.id], L)} — ${price(x.id)}${perUnit(x.id)}${x.note || ''}`,
-    callback_data: x.cb || `pay:${x.id}:${method}`,
+    callback_data: x.cb || `pay:${x.id}:${method}` + (x.id === 'p1' || x.id === 'p5' ? ':' + curPrice(x.id) : ''),
   }]);
   const cd = saleActive() ? saleCountdown(L) : null;
   if (cd) rows.unshift([{ text: (L === 'ru' ? `🔥 Цены недели! До повышения: ${cd}` : `🔥 Weekly prices! Ends in: ${cd}`), callback_data: 'noop' }]);
-  if (discPct) rows.unshift([{ text: `🎁 Промо-скидка ${discPct}% уже применена`, callback_data: 'noop' }]);
+  if (discPct && singlePct === discPct) rows.unshift([{ text: `🎁 Промо-скидка ${discPct}% уже применена`, callback_data: 'noop' }]);
   rows.push([{ text: BL[L].kbBack, callback_data: 'shop' }]);
   return { inline_keyboard: rows };
 }
@@ -2945,7 +2961,12 @@ async function tgWebhook(request, env, ctx) {
     return new Response('ok');
   }
 
-  if ((text === '/or' || text.startsWith('/or ') || text.startsWith('/or@')) && await isAdminUser(env, msg.from)) {
+  if (text === '/priceab' && await isAdminUser(env, msg.from) && msg.chat.type === 'private') {
+    await tgApi(env, 'sendMessage', { chat_id: chat, text: await priceReport(env) });
+    return new Response('ok');
+  }
+
+  if ((text === '/or'  || text.startsWith('/or ') || text.startsWith('/or@')) && await isAdminUser(env, msg.from)) {
     await tgApi(env, 'sendMessage', { chat_id: chat, text: await orText(env) });
     return new Response('ok');
   }
@@ -3094,15 +3115,21 @@ async function handleCallback(env, cq) {
   } else if (data.startsWith('mth:')) {
     // Шаг 2: тарифы под выбранный способ.
     const method = data.slice(4);
-    const listDiscPct = await buyerDiscountPct(env, tgid, null);
+    const { creditPct: { p1: singlePct, p5: listDiscPct } } = await creditQuote(env, tgid);
     const guideDiscPct = await buyerDiscountPct(env, tgid, 'guide');
-    await reply(b.shopTitle, packsKb(method, L, listDiscPct, guideDiscPct));
+    await reply(b.shopTitle, packsKb(method, L, listDiscPct, guideDiscPct, singlePct));
   } else if (data.startsWith('pay:')) {
     // Шаг 2: выставление счёта выбранным способом.
-    const [, packId, method] = data.split(':');
+    const [, packId, method, expected] = data.split(':');
     const pack = PACKS[packId];
     if (!pack) return;
     const discPct = await buyerDiscountPct(env, tgid, packId);
+    if ((packId === 'p1' || packId === 'p5') && Number(expected) !== invoiceAmount(pack, method, discPct)) {
+      const { creditPct } = await creditQuote(env, tgid);
+      await reply(L === 'ru' ? 'Проверь актуальные цены и выбери тариф.' : 'Check current prices and choose a plan.',
+        packsKb(method, L, creditPct.p5, await buyerDiscountPct(env, tgid, 'guide'), creditPct.p1));
+      return;
+    }
     // Скидку больше НЕ гасим здесь — раньше она пропадала уже при выставлении счёта, даже
     // если человек его не оплатил (просто посмотрел цену ещё раз). Теперь гасится только
     // после РЕАЛЬНОЙ успешной оплаты (handlePayment/lavaWebhook/cryptoWebhook), см. там.
@@ -3840,12 +3867,13 @@ function guideUpgradePct() {
 }
 
 async function buyerDiscountPct(env, tgid, packId) {
+  if (packId === 'p1' || packId === 'p5') return (await creditQuote(env, tgid)).creditPct[packId];
   // Скидка владельцу гайда берётся МАКСИМУМОМ с остальными: иначе промо-скидка в 25%
   // затёрла бы её, и человек заплатил бы за ведение больше, чем должен.
   let upgrade = 0;
   if (packId === 'guide' && await env.RATE_LIMIT.get(`gpdf:${tgid}`)) upgrade = guideUpgradePct();
   // Оффер с экрана результата — на всё, кроме ведения (у него своя цена и своя скидка).
-  if (packId !== 'guide' && await resultOfferUntil(env, tgid)) upgrade = Math.max(upgrade, RESULT_OFFER_PCT);
+  if (packId !== 'base' && packId !== 'guide' && await resultOfferUntil(env, tgid)) upgrade = Math.max(upgrade, RESULT_OFFER_PCT);
   if (packId === 'pro' && await env.RATE_LIMIT.get(`proup:${tgid}`)) upgrade = Math.max(upgrade, proUpgradePct());
   const pd = await env.RATE_LIMIT.get(`pendingDiscount:${tgid}`);
   if (pd) return Math.max(parseInt(pd, 10) || 0, upgrade);
@@ -3875,17 +3903,83 @@ async function listAll(env, prefix) {
   } while (cursor);
   return { keys };
 }
+// parseInt в resultOfferUntil совместим со старыми timestamp и новыми timestamp:A/B.
+async function creditQuote(env, tgid) {
+  const [raw, base] = await Promise.all([
+    env.RATE_LIMIT.get(`resoffer:${tgid}`), buyerDiscountPct(env, tgid, 'base')
+  ]);
+  const until = parseInt(raw || '0', 10);
+  const offerEndsAt = until > Date.now() ? until : 0;
+  const offerPct = offerEndsAt ? RESULT_OFFER_PCT : 0;
+  const p5 = Math.max(base, offerPct);
+  const p1 = offerEndsAt && raw.endsWith(':B') ? base : p5;
+  return { offerEndsAt, offerPct, creditPct: { p1, p5 } };
+}
+
+// Один участник на Telegram ID, без имени, фото и открытого ID в ключах аналитики.
+const PRICE_PREFIX = 'ab:p1v1:';
+const PRICE_TTL = 90 * 86400;
+async function priceKey(tgid) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(PRICE_PREFIX + tgid));
+  return Array.from(new Uint8Array(bytes, 0, 16), n => n.toString(16).padStart(2, '0')).join('');
+}
+async function enrollPriceTest(env, tgid) {
+  const key = await priceKey(tgid);
+  const arm = parseInt(key[0], 16) < 8 ? 'A' : 'B';
+  const name = PRICE_PREFIX + 'user:' + key;
+  if (!await env.RATE_LIMIT.get(name)) {
+    const ts = Date.now();
+    await env.RATE_LIMIT.put(name, String(ts), { expirationTtl: PRICE_TTL, metadata: { arm, ts } });
+  }
+  return arm;
+}
+async function priceOrder(env, order) {
+  if (isGuestId(order.tgid)) return;
+  const key = await priceKey(order.tgid);
+  const ts = Date.now();
+  const start = Number(await env.RATE_LIMIT.get(PRICE_PREFIX + 'user:' + key));
+  if (!start || ts < start || ts >= start + WEEK_MS) return;
+  const metadata = { key, ts, pack: order.pack, currency: order.currency, amount: Number(order.amount) };
+  await env.RATE_LIMIT.put(PRICE_PREFIX + 'paid:' + order.id, '1', { expirationTtl: PRICE_TTL, metadata });
+}
+async function priceReport(env) {
+  const [users, orders] = await Promise.all(['user:', 'paid:'].map(p => listAll(env, PRICE_PREFIX + p)));
+  const now = Date.now();
+  const lines = ['Тест цены p1 · первые 7 суток от выдачи предложения', 'Набор ' + (env.PRICE_TEST_V1 === 'on' ? 'открыт' : 'закрыт')];
+  for (const arm of ['A','B']) {
+    const group = users.keys.filter(u => u.metadata?.arm === arm);
+    const mature = new Map(group.filter(u => u.metadata.ts + WEEK_MS <= now).map(u => [u.name.split(':').pop(), u.metadata.ts]));
+    const paid = orders.keys.map(o => o.metadata).filter(o => o && mature.has(o.key) && o.ts >= mature.get(o.key) && o.ts < mature.get(o.key) + WEEK_MS);
+    const buyers = new Set(paid.map(o => o.key)).size;
+    const n = mature.size;
+    lines.push(arm + ' · выдано ' + group.length + ', полных 7 дней ' + n);
+    if (!n) continue;
+    lines.push('Покупателей ' + buyers + ' (' + (100*buyers/n).toFixed(2) + '%), оплат ' + paid.length +
+      ', p1 ' + paid.filter(o => o.pack === 'p1').length + ', p5 ' + paid.filter(o => o.pack === 'p5').length);
+    for (const cur of new Set(['RUB','XTR', ...paid.map(o => o.currency)])) {
+      const total = paid.reduce((s,o) => s + (o.currency === cur ? o.amount : 0), 0);
+      lines.push(cur + ' ' + total.toFixed(2) + ' · на участника ' + (total/n).toFixed(3));
+    }
+  }
+  return lines.join('\n');
+}
+
 async function resultOfferUntil(env, tgid) {
   const until = parseInt(await env.RATE_LIMIT.get(`resoffer:${tgid}`) || '0', 10);
   return until > Date.now() ? until : 0;
 }
 // Включает оффер, если за неделю его ещё не было. Возвращает время окончания или 0.
-async function startResultOffer(env, tgid) {
+async function startResultOffer(env, tgid, priceVersion) {
   const cur = await resultOfferUntil(env, tgid);
   if (cur) return cur;
   if (await env.RATE_LIMIT.get(`resoffergiven:${tgid}`)) return 0;
   const until = Date.now() + RESULT_OFFER_MS;
-  await env.RATE_LIMIT.put(`resoffer:${tgid}`, String(until), { expirationTtl: Math.ceil(RESULT_OFFER_MS / 1000) + 60 });
+  // Старый клиент и уже выданные предложения сохраняют прежние условия.
+  let arm = '';
+  if (env.PRICE_TEST_V1 === 'on' && priceVersion === 1 && !isGuestId(tgid)) {
+    arm = await enrollPriceTest(env, tgid).catch(() => { console.warn('price enrollment failed'); return ''; });
+  }
+  await env.RATE_LIMIT.put(`resoffer:${tgid}`, String(until) + (arm ? ':' + arm : ''), { expirationTtl: Math.ceil(RESULT_OFFER_MS / 1000) + 60 });
   await env.RATE_LIMIT.put(`resoffergiven:${tgid}`, '1', { expirationTtl: RESULT_OFFER_EVERY_S });
   return until;
 }
@@ -4977,6 +5071,9 @@ async function recordOrder(env, entry) {
   const src = await env.RATE_LIMIT.get(`buysrc:${entry.tgid}`);
   const full = { ...entry, id, ...(src && { src }) };
   await logTx(env, full);
+  if (env.PRICE_TEST_V1 === 'on' || env.PRICE_TEST_V1 === 'followup') {
+    await priceOrder(env, full).catch(() => console.warn('price order tracking failed'));
+  }
   const key = `orders:${entry.tgid}`;
   const list = await getList(env, key);
   const isFirst = list.length === 0;

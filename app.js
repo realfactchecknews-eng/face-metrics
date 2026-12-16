@@ -215,7 +215,7 @@ var I18N = {
     chalBanner: "⚔️ {n} wants to mog you: {p} · {tier}. Upload a photo to see who mogs who.", chalFriend: "A friend",
     chalTitle: "Challenge", chalYou: "You", chalWin: "You mogged {n} 🗿", chalLose: "{n} mogged you 💀", chalDraw: "Draw — nobody got mogged 🤝",
     chalBetter: "yours is stronger", chalWorse: "theirs is stronger", chalSame: "even", chalBack: "⚔️ Challenge them back",
-    tzBar: "Unlocked 2 of 8 categories", lockWhy: "why, and what to do about it — in the full report", lockBest: "Your strongest feature is among the locked categories", offerLine: "% off any plan — ends in", offerBtn: "Unlock full report with discount",
+    tzBar: "Unlocked 2 of 8 categories", lockWhy: "why, and what to do about it — in the full report", lockBest: "Your strongest feature is among the locked categories", offerLine: "% off selected plans — ends in", offerBtn: "View discounted plans",
     errGeneric: "Analysis error. Try refreshing the page.",
     emptyAnswer: "Empty response.",
     cashbackToast: "🎁 Cashback! +1 free analysis for every 5 credits you buy and spend.",
@@ -383,7 +383,7 @@ var I18N = {
     chalBanner: "⚔️ {n} хочет тебя моггнуть: {p} · {tier}. Загрузи фото — посмотрим, кто кого.", chalFriend: "Друг",
     chalTitle: "Вызов", chalYou: "Ты", chalWin: "{n} моггнут 🗿", chalLose: "Тебя моггнул {n} 💀", chalDraw: "Ничья — никто никого не моггнул 🤝",
     chalBetter: "у тебя сильнее", chalWorse: "сильнее у соперника", chalSame: "поровну", chalBack: "⚔️ Бросить вызов в ответ",
-    tzBar: "Открыто 2 из 8 категорий", lockWhy: "почему так и что с этим делать — в полном разборе", lockBest: "Твоя самая сильная черта — среди закрытых категорий", offerLine: "% на любой тариф — осталось", offerBtn: "Открыть полный разбор со скидкой",
+    tzBar: "Открыто 2 из 8 категорий", lockWhy: "почему так и что с этим делать — в полном разборе", lockBest: "Твоя самая сильная черта — среди закрытых категорий", offerLine: "% на отдельные тарифы — осталось", offerBtn: "Посмотреть тарифы со скидкой",
     errGeneric: "Ошибка при анализе. Попробуйте обновить страницу.",
     emptyAnswer: "Пустой ответ.",
     cashbackToast: "🎁 Кешбэк! +1 бесплатный анализ за каждые 5 купленных и потраченных.",
@@ -2373,7 +2373,7 @@ async function callAI(metrics, shapeInfo) {
     if (images !== _resumeSent && cleanSideCanvas) images.push(oneToBase64(cleanSideCanvas));
     _resumeSent = null; _lastSent = images; _lastSentFor = frontImg;
     var acc = getAccount();
-    var body = JSON.stringify({ prompt: prompt, images: images, token: acc ? acc.token : null, lang: lang(), stable: STABLE_SCORE, guestFree: freeGuestOn() });
+    var body = JSON.stringify({ priceVersion: 1, prompt: prompt, images: images, token: acc ? acc.token : null, lang: lang(), stable: STABLE_SCORE, guestFree: freeGuestOn() });
     var res = await fetchAiOnce(body);
     if (!res.ok) throw new Error("HTTP " + res.status);
     var data = await res.json();
@@ -4490,31 +4490,31 @@ function refreshAccount() {
 // 11.12.2026: Lava создаёт счёт 7–14 с, всё это время человек смотрел на «Создаю счёт…».
 // Счёт картой/СБП просим заранее, пока открыт выбор способа; неоплаченный счёт ни на что не влияет.
 var _invPre = null;
-function invoiceReq(acc, pack, payMethod) {
+function invoiceReq(acc, pack, payMethod, expectedAmount) {
   return fetch(WORKER_URL + "/buy", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: acc.token, pack: pack, lang: lang(), method: payMethod || "stars", src: TG_MINI ? "mini" + (/^ads_\w{1,20}$/.test(TG_MINI.start || "") ? ":" + TG_MINI.start : "") : "site" + dossierTag() + guestTag() + freeGuestTag() }),
+    body: JSON.stringify({ token: acc.token, pack: pack, expectedAmount: expectedAmount, lang: lang(), method: payMethod || "stars", src: TG_MINI ? "mini" + (/^ads_\w{1,20}$/.test(TG_MINI.start || "") ? ":" + TG_MINI.start : "") : "site" + dossierTag() + guestTag() + freeGuestTag() }),
   }).then(function(r){ return r.json(); });
 }
-function prefetchInvoice(pack, payMethod) {
+function prefetchInvoice(pack, payMethod, expectedAmount) {
   var acc = getAccount();
   if (!acc || (payMethod !== "rub" && payMethod !== "sbp")) return;
-  var key = acc.token + ":" + pack + ":" + payMethod;
+  var key = acc.token + ":" + pack + ":" + payMethod + ":" + expectedAmount;
   if (_invPre && _invPre.key === key && Date.now() - _invPre.t < 600000) return;
-  var p = invoiceReq(acc, pack, payMethod);
+  var p = invoiceReq(acc, pack, payMethod, expectedAmount);
   _invPre = { key: key, t: Date.now(), p: p };
   p.then(function (d) { if (!d || d.error || !d.link) _invPre = null; }, function () { _invPre = null; });
 }
-function buyPack(pack, btn, payMethod) {
+function buyPack(pack, btn, payMethod, expectedAmount) {
   var acc = getAccount();
   if (!acc) { backToUploadTop(); return; }
   if (btn) { btn.disabled = true; btn.textContent = t("invoiceCreating"); }
   // Pro: вкладку открываем сразу в клике (после fetch её заблокирует), чтобы страница с отчётом
   // и фото осталась — иначе после возврата пришлось бы заново скачивать и разбирать снимок.
   var win = pack === "pro" && !tgMini() ? window.open("", "_blank") : null;
-  var key = acc.token + ":" + pack + ":" + payMethod, pre = _invPre && _invPre.key === key && Date.now() - _invPre.t < 600000 ? _invPre.p : null;
+  var key = acc.token + ":" + pack + ":" + payMethod + ":" + expectedAmount, pre = _invPre && _invPre.key === key && Date.now() - _invPre.t < 600000 ? _invPre.p : null;
   _invPre = null;   // одна ссылка — одна попытка оплаты
-  (pre || invoiceReq(acc, pack, payMethod)).then(function(d){
+  (pre || invoiceReq(acc, pack, payMethod, expectedAmount)).then(function(d){
     if (btn) btn.disabled = false;
     if (d.error || !d.link) { if (win) win.close(); if (btn) btn.textContent = t("invoiceErr"); return; }
     fmStep("invoice_ok");
@@ -4532,6 +4532,17 @@ function buyPack(pack, btn, payMethod) {
     } else if (W) {
       if (/^https:\/\/t\.me\//.test(d.link)) W.openTelegramLink(d.link); else W.openLink(d.link);
     } else if (win) {
+    if (d.error === "price_changed") {
+      if (win) win.close();
+      var mode = _pwMode;
+      fetchStatus(false).then(function (st) {
+        if (st.error) throw new Error("status");
+        showPaywall("pay", st, mode);
+        var hint = document.getElementById("pwSub");
+        if (hint) hint.textContent = lang() === "ru" ? "Цена изменилась. Проверь сумму и выбери тариф ещё раз." : "Prices changed. Check the amount and choose again.";
+      }).catch(function () { if (btn) btn.textContent = t("invoiceErr"); });
+      return;
+    }
       win.location = d.link;
     } else {
       // Фото уже сохранено выше: вернётся в течение 30 минут — анализ того же фото запустится сам, уже платный.
@@ -4950,14 +4961,18 @@ function showPaywall(state, st, mode) {
       var p = packs[id]; if (!p) return;
       // Выбрали Pro — после оплаты ждём pro-кредит (pwRecheck) и собираем Pro. Передумали — обычный путь.
       setProWanted(id === "pro");
-      if (avail.length === 1) { buyPack(id, null, avail[0]); return; }
+      if (avail.length === 1) { buyPack(id, null, avail[0], payPrice(id, p, avail[0])); return; }
       actions.innerHTML = "";
+      if (st && st.creditPct && (id === "p1" || id === "p5")) {
+        return offerPrice(rawPrice(p, method), st.creditPct[id], method);
+      }
       title.textContent = (home === renderTeaser && { p1: t("tzOpen"), p5: t("tzFive") }[id]) || (id === "pro" ? t("proTitle") : packNames[id]) || t("pwPickPack");
       sub.textContent = t("pwPickMethod");
-      prefetchInvoice(id, avail.filter(function (m) { return m === "rub" || m === "sbp"; })[0]);
+      var firstCard = avail.find(function (m) { return m === "rub" || m === "sbp"; });
+      if (firstCard) prefetchInvoice(id, firstCard, payPrice(id, p, firstCard));
       avail.forEach(function (m) {
         var was = payPrice(id, p, m) < rawPrice(p, m) ? " <s class='pw-was'>" + rawPrice(p, m) + unitOf(m) + "</s>" : "";
-        btn(methodNames[m] + " — " + was + " " + payPrice(id, p, m) + unitOf(m), "pw-btn pw-btn-main", function (b) { buyPack(id, b, m); });
+        btn(methodNames[m] + " — " + was + " " + payPrice(id, p, m) + unitOf(m), "pw-btn pw-btn-main", function (b) { buyPack(id, b, m, payPrice(id, p, m)); });
       });
       if (home !== renderPro) btn(t("pwBack"), "pw-btn pw-btn-ghost", function(){ home(); });
       // Вернулся с оплаты на этот же экран — раньше «Я оплатил» был только на предыдущем.

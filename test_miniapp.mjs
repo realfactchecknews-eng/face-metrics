@@ -26,7 +26,7 @@ assert.ok(w.includes("['mini', 'Открыли как мини-апп']"), 'во
 assert.match(w.match(/^async function authWebApp[\s\S]*?^\}/m)[0], /rememberUsername/, 'вход из мини-аппа не запоминает ник');
 // С 11.12 запрос счёта вынесен в invoiceReq (его же зовёт предзаказ счёта).
 const req = a.match(/^function invoiceReq[\s\S]*?^\}/m)[0];
-assert.match(buy, /invoiceReq\(acc, pack, payMethod\)/, 'buyPack не идёт через invoiceReq');
+assert.match(buy, /invoiceReq\(acc, pack, payMethod, expectedAmount\)/, 'buyPack не идёт через invoiceReq');
 assert.match(req, /src: TG_MINI \? "mini" \+/, 'сайт не говорит воркеру, откуда открыт счёт');
 const srcOf = (start) => new Function('TG_MINI', 'return ' + req.match(/src: (TG_MINI \?.*?: "site")/)[1])(start === undefined ? null : { start });
 assert.equal(srcOf('ads_ch'), 'mini:ads_ch', 'метка объявления не доходит до покупки');
