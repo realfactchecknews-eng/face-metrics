@@ -7,7 +7,7 @@ const api='https://test.invalid/admin-stats';
 const page=await (await worker.fetch(new Request(api),{})).text();
 const js=page.split('<script>')[1].split('</script>')[0];
 new Script(js);
-assert.match(js,/startOverview\(d\)/);
+assert.match(js,/startOverview\(d,stats\)/);
 let batches=0, calls=0;
 const env={ADMIN_STATS_TOKEN:'test-only',RATE_LIMIT:{
  async get(keys){
@@ -48,3 +48,21 @@ assert(!JSON.stringify(ya).includes('fake-'));
 globalThis.fetch=async()=>new Response('',{status:403});
 assert.equal((await (await post('yandex')).json()).webmaster.state,'access');
 console.log('dashboard endpoints OK');
+assert.equal((await post('main','wrong')).status,403);
+let callsKV=0;
+env.RATE_LIMIT={
+ async list({prefix}){return {keys:prefix==='ref:'?Array.from({length:220},(_,i)=>({name:'ref:'+i})):[{name:'promo:test'}],list_complete:true};},
+ async get(key){
+  if(typeof key==='string')return key==='payoutqueue'?'["one"]':'[]';
+  assert(key.length<=100);callsKV++;
+  return new Map(key.map(k=>[k,'{"mediaPct":20,"revenueRub":500,"pct":10}']));
+ }
+};
+const main=await (await post('main')).json();
+assert.equal(main.refs.length,220);
+assert.equal(main.refs[0].payout,50);
+assert.equal(main.promos[0].earned,100);
+assert.equal(main.payouts.length,1);
+assert.equal(callsKV,3);
+assert.match(js,/hashchange', showDetail/);
+assert(!js.includes("el('numbers').textContent=''"));

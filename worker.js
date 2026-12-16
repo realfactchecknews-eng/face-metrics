@@ -5545,14 +5545,21 @@ async function supportWebhook(request, env) {
 // можно смело отдавать по GET без риска — без верного ADMIN_STATS_TOKEN там пусто.
 // Отдельный запрос после входа. Недоступность аналитики не мешает заказам и выплатам.
 const DASH_STEPS = ['visit','upload','scan_start','scan_done','ai_start','ai_fail','result','pw_open','pack_pick','invoice_ok','pro_seen','pro_pick','ch_make','ch_done'];
+async function dashboardBulk(env,keys) {
+  const values = new Map();
+  // Up to four concurrent KV calls. Each batch contains at most 100 keys.
+  for(let offset=0;offset<keys.length;offset+=400){
+    const jobs=[];
+    for(let i=offset;i<Math.min(offset+400,keys.length);i+=100)
+      jobs.push(env.RATE_LIMIT.get(keys.slice(i,i+100), {type:'text'}));
+    for(const chunk of await Promise.all(jobs)) for(const [k,v] of chunk) values.set(k,v);
+  }
+  return values;
+}
 async function dashboardDays(env, now) {
   const dates = Array.from({length:57}, (_,i)=>new Date(now-i*86400000).toISOString().slice(0,10));
   const keys = dates.flatMap(d => [...DASH_STEPS.map(k=>'fn:'+d+':'+k), 'fnerr:'+d,'fnscan:'+d,'fnsrc:'+d,'orused:'+d]);
-  const values = new Map();
-  for (let i=0;i<keys.length;i+=100) {
-    const chunk = await env.RATE_LIMIT.get(keys.slice(i,i+100), {type:'text'});
-    for (const [k,v] of chunk) values.set(k,v);
-  }
+  const values = await dashboardBulk(env,keys);
   const dict = k => {
     try { return Object.fromEntries(Object.entries(JSON.parse(values.get(k)||'{}')).filter(([,n])=>Number.isFinite(n))); }
     catch { return {}; }
@@ -5611,31 +5618,22 @@ async function adminStatsData(request, env) {
     const period=[7,14,28].includes(body.days)?body.days:7;
     return privateJSON(await yandexDashboard(env,period,Date.now()));
   }
-  const translog = await getList(env, 'translog');
-  // ponytail: первая 1000 — см. nonPersonalRefCodes, тот же лимит операций KV.
-  const refList = await env.RATE_LIMIT.list({ prefix: 'ref:' });
-  const refs = [];
-  for (const k of refList.keys) {
-    const raw = await env.RATE_LIMIT.get(k.name);
-    if (!raw) continue;
-    let r; try { r = JSON.parse(raw); } catch { continue; }
-    refs.push({ code: k.name.slice(4), ...r, payout: refPayout(r) });
+  const [translog,refList,promoList,payoutIds]=await Promise.all([
+    getList(env,'translog'),listAll(env,'ref:'),listAll(env,'promo:'),getList(env,'payoutqueue')
+  ]);
+  const keys=[...refList.keys,...promoList.keys].map(k=>k.name).concat(payoutIds.map(id=>'payout:'+id));
+  const records=await dashboardBulk(env,keys);
+  const parse=k=>{try{return JSON.parse(records.get(k)||'null');}catch{return null;}};
+  const refs=[],promos=[];
+  for(const {name} of refList.keys){
+    const r=parse(name);
+    if(r)refs.push({code:name.slice(4),...r,payout:refPayout(r)});
   }
-  const promoList = await listAll(env, 'promo:');
-  const promos = [];
-  for (const k of promoList.keys) {
-    const raw = await env.RATE_LIMIT.get(k.name);
-    if (!raw) continue;
-    let p; try { p = JSON.parse(raw); } catch { continue; }
-    if (p.mediaPct == null) continue; // только медиа-промо — остальные типы (кредиты/скидки) сюда не относятся
-    promos.push({ code: k.name.slice(6), ...p, earned: Math.round((p.revenueRub || 0) * (p.mediaPct || 0) / 100) });
+  for(const {name} of promoList.keys){
+    const p=parse(name);
+    if(p?.mediaPct!=null)promos.push({code:name.slice(6),...p,earned:Math.round((p.revenueRub||0)*p.mediaPct/100)});
   }
-  const payoutIds = await getList(env, 'payoutqueue');
-  const payouts = [];
-  for (const id of payoutIds) {
-    const raw = await env.RATE_LIMIT.get(`payout:${id}`);
-    if (raw) { try { payouts.push(JSON.parse(raw)); } catch {} }
-  }
+  const payouts=payoutIds.map(id=>parse('payout:'+id)).filter(Boolean);
   return privateJSON({ translog, refs, promos, payouts, generatedAt: Date.now() });
 }
 function adminStatsPage() {
@@ -5668,15 +5666,15 @@ function adminStatsPage() {
 </style></head><body>
 
 <div id="gate">
-  <h1>FACERATE STATS</h1>
-  <p style="color:var(--dim)">Введи токен доступа</p>
+  <h1><span class="logo">F</span> FaceRate</h1>
+  <p style="color:var(--dim)">Вход в панель аналитики</p>
   <input id="tokenInput" type="password" placeholder="Токен">
   <button onclick="login()">Войти</button>
   <p id="gateErr" style="color:#e07a7a"></p>
 </div>
 
 <div id="app" class="hidden">
-  <h1>FACERATE STATS <button style="float:right" onclick="logout()">Выйти</button></h1>
+  <h1><span class="logo">F</span> FaceRate <em>Аналитика</em> <button style="float:right" onclick="logout()">Выйти</button></h1>
 <style>
 :root{--dim:#b3ada2;--card:#151618;--bg:#0d0e10;--txt:#f4f2ee;--gold:#edc37c;--gold-hi:#ffe2ae}
 body{max-width:1260px;margin:auto;font-variant-numeric:tabular-nums}
@@ -5690,6 +5688,17 @@ body{max-width:1260px;margin:auto;font-variant-numeric:tabular-nums}
 #overview .card{min-width:0;margin:0;border-color:#2b2c2f;padding:18px;border-radius:14px}
 #overview .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
 #overview .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+#overview .kpis .card{background:linear-gradient(140deg,#1d1f23,#141518);transition:border-color .2s}
+#overview .kpis .card:hover{border-color:#776042}
+#overview .kpis .card:first-child{background:linear-gradient(120deg,#372d20,#1e1b17);border-color:#655031;color:#ffe1a9}
+#overview .cols{background:repeating-linear-gradient(to top,#ffffff0d 0 1px,transparent 1px 25%);padding-top:12px}
+#overview .cols button{background-image:linear-gradient(#fff4,transparent)}
+#overview .minor{font-size:14px}
+#refresh{min-width:102px}#overview #ranges{display:flex;gap:4px;padding:4px;background:#17191b;border-radius:12px}
+#overview #ranges button[aria-pressed=false]{background:transparent}
+#overview #ranges button[aria-pressed=false]:hover{background:#303136}
+#overview #searchData[aria-busy=true]{opacity:.64}
+@media(max-width:440px){#app>h1 em{display:none}#overview #ranges button{font-size:12px;padding:8px 6px}}
 #overview .metric{display:block;font-size:clamp(20px,2.1vw,30px);letter-spacing:-.7px;line-height:1.55}
 #overview .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;font-size:13px;margin:12px 0 4px}
 #overview .row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -5699,17 +5708,38 @@ body{max-width:1260px;margin:auto;font-variant-numeric:tabular-nums}
 #overview .cols button{flex:1;min-width:0;padding:0;border-radius:4px 4px 0 0;background:var(--gold);min-height:4px}
 #overview .cols button:hover,#overview .cols button:focus{background:#fff1cf}
 #overview .cols button[aria-selected=true]{background:#81d9c3}
-#overview pre{white-space:pre-wrap;line-height:1.7;font:13px/1.7 inherit;font-family:inherit;color:#e3ddcf}
+#overview pre{white-space:pre-wrap;line-height:1.7;font-size:13px;font-family:inherit;color:#e3ddcf}
 #overview td,#overview th{padding:8px 5px;border-color:#292a2e}
 #overview td:not(:first-child),#overview th:not(:first-child){text-align:right}
 #overview .tablewrap{max-height:300px}
 #overview .minor{color:#86d3bc;font-weight:600}
 @media(max-width:780px){body{padding:12px}#overview .grid{grid-template-columns:1fr}#overview .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}#overview .card{padding:13px}#overview button{padding:8px}}
+body{background:radial-gradient(ellipse at 12% 0%,#25221d 0,transparent 600px),#0b0c0f;min-height:100vh}
+#gate{padding:32px 22px;background:#151618;border:1px solid #383530;border-radius:20px;box-shadow:0 25px 80px #0005}
+#gate input,#gate button{box-sizing:border-box;width:100%;padding:13px}
+.logo{display:inline-grid;place-items:center;background:linear-gradient(140deg,#ffe6ba,#cf9442);color:#171310;font:bold italic 22px Georgia;width:34px;height:34px;border-radius:11px;margin-right:6px}
+#app>h1 em{font-size:13px;font-weight:400;font-style:normal;color:#b8b2a7;letter-spacing:0;margin-left:6px}
+#pager{display:flex;align-items:center;justify-content:center;gap:12px;font-size:13px}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid #81d9c3;outline-offset:3px}
+@media(prefers-reduced-motion:no-preference){
+ button{transition:background .18s,opacity .18s,transform .18s}
+ button:not(:disabled):active{transform:scale(.97)}
+ #app,#gate{animation:appear .32s ease-out}
+ #numbers .metric{animation:appear .24s ease-out}
+ #overview .cols button{transform-origin:bottom;animation:grow .38s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i)*9ms)}
+ #overview .track div{transform-origin:left;animation:fillBar .48s ease-out}
+ #refresh:disabled{animation:pulse 1s infinite alternate}
+ @keyframes grow{from{transform:scaleY(.04)}}
+ @keyframes fillBar{from{transform:scaleX(.08)}}
+ @keyframes appear{from{opacity:0;transform:translateY(4px)}}
+ @keyframes pulse{to{opacity:.9}}
+}
 </style>
 <section id="overview">
  <div class="barline"><div id="ranges"><button data-n="7">7 дней</button> <button data-n="14">14 дней</button> <button data-n="28">28 дней</button></div>
  <button id="refresh">Обновить</button></div>
- <div id="stamp"></div>
+ <div id="stamp" role="status"></div>
  <div id="numbers"></div>
  <div id="searchData" class="grid"></div>
 </section>
@@ -5726,7 +5756,7 @@ body{max-width:1260px;margin:auto;font-variant-numeric:tabular-nums}
   <div class="card tablewrap"><table id="payoutTable"></table></div>
 
   <h2>Последние покупки</h2>
-  <div class="card tablewrap"><table id="txTable"></table></div>
+  <div class="card tablewrap" id="txWrap"><table id="txTable"></table></div><div id="pager"></div>
 
   <div id="detail" class="card hidden"></div>
 </div>
@@ -5753,7 +5783,7 @@ function money(tx){
   const users=new Set(tx.map(t=>String(t.tgid))).size;
   return {rub:sum(rub,'amount'),stars:sum(tx.filter(t=>t.currency==='XTR'),'amount'),orders:tx.length,users,check:rub.length?sum(rub,'amount')/rub.length:null};
 }
-function dashDraw(){
+function dashDraw(chartOnly=false){
   const {days,orders,report,now}=overviewData;
   const cut=Math.floor(now/86400000)*86400000;
   const make=i=>{
@@ -5774,10 +5804,16 @@ function dashDraw(){
   };
   let out='<div class="grid kpis">'+[kpi('Оборот в рублях','rub',' ₽'),kpi('Telegram Stars','stars',' ⭐'),kpi('Покупки','orders'),kpi('Средний чек · RUB','check',' ₽'),kpi('Визиты','visit'),kpi('Результаты','result'),kpi('Покупатели · ID','users'),kpi('Повторные оплаты','repeats')].join('')+'</div>';
   const labels={rub:'Рубли',stars:'Stars',visit:'Визиты',orders:'Покупки'};
-  const points=cur.ds.slice().reverse().map(d=>({...d,...money(cur.tx.filter(t=>new Date(t.ts).toISOString().slice(0,10)===d.date))}));
+  const txDays=new Map();
+  for(const t of cur.tx){
+    const day=new Date(t.ts).toISOString().slice(0,10);
+    if(!txDays.has(day))txDays.set(day,[]);
+    txDays.get(day).push(t);
+  }
+  const points=cur.ds.slice().reverse().map(d=>({...d,...money(txDays.get(d.date)||[])}));
   const peak=Math.max(1,...points.map(d=>d[chartField]));
-  out+='<div class="card"><div class="barline"><b>По дням</b><div>'+Object.entries(labels).map(([k,l])=>'<button data-field="'+k+'" aria-pressed="'+(chartField===k)+'">'+l+'</button> ').join('')+'</div></div><div class="cols">'+
-    points.map((d,i)=>'<button data-day="'+i+'" aria-label="'+d.date+' · '+fmt(d[chartField],2)+'" style="height:'+100*d[chartField]/peak+'%"></button>').join('')+
+  out+='<div id="trend" class="card"><div class="barline"><b>По дням</b><div>'+Object.entries(labels).map(([k,l])=>'<button data-field="'+k+'" aria-pressed="'+(chartField===k)+'">'+l+'</button> ').join('')+'</div></div><div class="cols">'+
+    points.map((d,i)=>'<button data-day="'+i+'" aria-label="'+d.date+' · '+fmt(d[chartField],2)+'" style="--i:'+i+';height:'+100*d[chartField]/peak+'%"></button>').join('')+
     '</div><div class="barline"><small>'+points[0].date+'</small><small>'+points.at(-1).date+'</small></div><div id="daily" class="minor"></div></div>';
   const group=(key,names)=>{
     const groups=new Map();
@@ -5801,7 +5837,11 @@ function dashDraw(){
     dashCard('Ошибки AI',dashBars(top('errors'),n('ai_fail'))+'<p>'+fmt(n('ai_fail'))+' сессий с ошибкой</p>')+
     dashCard('Срывы сканирования',dashTable(['Причина','Сессии'],top('scans')))+
     '</div>'+dashCard('Эксперимент · 63 или 79 ₽','<pre>'+esc(report)+'</pre><small>Отчёт за весь эксперимент, вне фильтра дат. Доход на участника учитывает все тарифы.</small>');
-  el('numbers').innerHTML=out;
+  if(chartOnly && el('trend')){
+    const next=document.createElement('template');
+    next.innerHTML=out;
+    el('trend').replaceWith(next.content.querySelector('#trend'));
+  }else el('numbers').innerHTML=out;
   const highlight=i=>{
     const p=points[i];
     el('daily').textContent=p.date+'  ·  '+fmt(p.rub,2)+' ₽  ·  '+fmt(p.stars)+' ⭐  ·  покупок '+p.orders+'  ·  визитов '+fmt(p.visit);
@@ -5809,16 +5849,17 @@ function dashDraw(){
   };
   document.querySelectorAll('[data-day]').forEach(b=>b.onclick=b.onfocus=b.onmouseenter=()=>highlight(+b.dataset.day));
   highlight(points.length-1);
-  document.querySelectorAll('[data-field]').forEach(b=>b.onclick=()=>{chartField=b.dataset.field;dashDraw();});
+  document.querySelectorAll('[data-field]').forEach(b=>b.onclick=()=>{if(chartField!==b.dataset.field){chartField=b.dataset.field;dashDraw(true);}});
 }
 async function overviewRequest(view){
-  const res=await fetch('/admin-stats/data',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
+  const res=await fetch('/admin-stats/data',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal:AbortSignal.timeout(30000),
     body:JSON.stringify({token:localStorage.getItem('fm_stats_token'),view,days:period})});
-  if(!res.ok)throw new Error('stats');
+  if(!res.ok)throw new Error(res.status===403?'forbidden':'stats');
   return res.json();
 }
 async function loadSearch(seq){
-  el('searchData').textContent='Яндекс · загрузка…';
+  el('searchData').setAttribute('aria-busy','true');
+  if(!el('searchData').children.length)el('searchData').textContent='Яндекс · загрузка…';
   try {
     const {metrika:m,webmaster:w}=await overviewRequest('yandex');
     if(seq!==overviewSeq)return;
@@ -5828,60 +5869,66 @@ async function loadSearch(seq){
       '<small>Часовой пояс счётчика'+(m.sampled?' · выборочные данные':'')+'</small>':note(m))+
       dashCard('Вебмастер · последняя неделя',w.state==='ok'?dashTable(['Запрос','Показы','Клики','CTR','Позиция'],w.rows.map(r=>[r[0],fmt(r[1]),fmt(r[2]),pct(r[2],r[1]),fmt(r[3],1)])):note(w));
   }catch{if(seq===overviewSeq)el('searchData').textContent='Данные Яндекса временно недоступны';}
+  finally{if(seq===overviewSeq)el('searchData').removeAttribute('aria-busy');}
 }
-async function startOverview(d){
-  const seq=++overviewSeq;
-  el('stamp').textContent='Обновляем показатели…';
-  el('numbers').textContent='';
-  overviewData=null;
-  loadSearch(seq);
-  try{
-    const stats=await overviewRequest('overview');
-    if(seq!==overviewSeq)return;
-    const seen=new Set();
-    const orders=d.translog.slice().sort((a,b)=>a.ts-b.ts).map(t=>{
-      const id=String(t.tgid),repeat=seen.has(id);
-      seen.add(id);
-      return {...t,repeat,channel:(t.src||'unknown').split(':')[0]};
-    });
-    overviewData={...stats,orders};dashDraw();
-  }catch{if(seq===overviewSeq)el('stamp').textContent='Сводка недоступна. Обновите страницу через минуту.';}
+let busy=false, latest=null, txPage=0;
+function startOverview(d,stats){
+  const seen=new Set();
+  const orders=d.translog.slice().sort((a,b)=>a.ts-b.ts).map(t=>{
+    const id=String(t.tgid),repeat=seen.has(id);
+    seen.add(id);
+    return {...t,repeat,channel:(t.src||'unknown').split(':')[0]};
+  });
+  overviewData={...stats,orders};dashDraw();
 }
 el('refresh').onclick=load;
+el('tokenInput').onkeydown=e=>{if(e.key==='Enter')login();};
 document.querySelectorAll('#ranges button').forEach(b=>b.onclick=()=>{
-  if(!overviewData)return;
+  if(!overviewData || busy || period===+b.dataset.n)return;
   period=+b.dataset.n;dashDraw();loadSearch(++overviewSeq);
 });
-
 function login(){
-  var t = document.getElementById('tokenInput').value.trim();
-  if (!t) return;
-  localStorage.setItem('fm_stats_token', t);
+  const token=el('tokenInput').value.trim();
+  if(!token || busy)return;
+  localStorage.setItem('fm_stats_token',token);
   load();
 }
 function logout(){ localStorage.removeItem('fm_stats_token'); location.reload(); }
-function load(){
-  var token = localStorage.getItem('fm_stats_token');
-  if (!token) return;
-  fetch('/admin-stats/data', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ token: token }) })
-    .then(function(r){ if (r.status === 403) throw new Error('forbidden'); if (!r.ok) throw new Error('network'); return r.json(); })
-    .then(render)
-    .catch(function(e){
-      if (e.message !== 'forbidden') {
-        el('gateErr').textContent=el('stamp').textContent='Ошибка загрузки. Повторите попытку.';
-        return;
-      }
-      document.getElementById('gateErr').textContent = 'Неверный токен.';
+async function load(){
+  if(busy || !localStorage.getItem('fm_stats_token'))return;
+  busy=true;
+  const seq=++overviewSeq;
+  const loginBtn=document.querySelector('#gate button');
+  el('refresh').disabled=loginBtn.disabled=true;
+  el('refresh').textContent='Обновляю…';
+  el('gateErr').textContent='Загружаем сводку…';
+  document.querySelectorAll('#ranges button').forEach(b=>b.disabled=true);
+  try{
+    loadSearch(seq);
+    const [main,stats]=await Promise.allSettled([overviewRequest('main'),overviewRequest('overview')]);
+    if([main,stats].some(r=>r.reason?.message==='forbidden'))throw new Error('forbidden');
+    if(main.status==='rejected')throw main.reason;
+    latest=main.value;
+    el('tokenInput').value='';
+    el('gate').classList.add('hidden');
+    el('app').classList.remove('hidden');
+    if(stats.status==='fulfilled')startOverview(latest,stats.value);
+    else el('stamp').textContent='Сводку обновить не удалось. Попробуйте ещё раз.';
+    render(latest);
+  }catch(e){
+    if(e.message==='forbidden'){
       localStorage.removeItem('fm_stats_token');
-      document.getElementById('gate').classList.remove('hidden');
-      document.getElementById('app').classList.add('hidden');
-    });
+      el('app').classList.add('hidden');el('gate').classList.remove('hidden');
+      el('gateErr').textContent='Неверный токен.';
+    }else el('gateErr').textContent=el('stamp').textContent='Ошибка загрузки. Повторите попытку.';
+  }finally{
+    busy=false;
+    el('refresh').textContent='Обновить';
+    el('refresh').disabled=loginBtn.disabled=false;
+    document.querySelectorAll('#ranges button').forEach(b=>b.disabled=false);
+  }
 }
 function render(d){
-  document.getElementById('gate').classList.add('hidden');
-  document.getElementById('app').classList.remove('hidden');
-
-  startOverview(d);
   var totalRevenue = d.refs.reduce(function(s,r){return s+(r.revenueRub||0);},0) + d.promos.reduce(function(s,p){return s+(p.revenueRub||0);},0);
   var totalCommission = d.refs.reduce(function(s,r){return s+(r.payout||0);},0) + d.promos.reduce(function(s,p){return s+(p.earned||0);},0);
   var pendingPayouts = d.payouts.filter(function(p){return p.status==='pending';});
@@ -5906,7 +5953,7 @@ function render(d){
   [document.getElementById('promoTable'), document.getElementById('refTable')].forEach(function(tbl){
     tbl.onclick = function(e){
       var tr = e.target.closest('tr[data-code]');
-      if (tr) location.hash = tr.getAttribute('data-code');
+      if (tr) {location.hash=encodeURIComponent(tr.getAttribute('data-code'));showDetail();el('detail').scrollIntoView({block:'center'});}
     };
   });
 
@@ -5917,14 +5964,30 @@ function render(d){
   });
   document.getElementById('payoutTable').innerHTML = payt;
 
+  drawOrders(d);
+  showDetail();
+}
+function drawOrders(d){
+  const pages=Math.max(1,Math.ceil(d.translog.length/50));
+  txPage=Math.min(txPage,pages-1);
+  el('pager').innerHTML='<button id="olderPrev">Назад</button><span>'+(txPage+1)+' / '+pages+'</span><button id="olderNext">Далее</button>';
+  el('olderPrev').disabled=!txPage;
+  el('olderNext').disabled=txPage+1>=pages;
+  for(const [id,delta] of [['olderPrev',-1],['olderNext',1]])el(id).onclick=()=>{txPage+=delta;drawOrders(d);el('txWrap').scrollTop=0;};
   var tt = '<tr><th>ID</th><th>Дата</th><th>Тариф</th><th>Сумма</th><th>Способ</th><th>Промо</th><th>Кто</th></tr>';
-  d.translog.forEach(function(t){
+  d.translog.slice(txPage*50,txPage*50+50).forEach(function(t){
     tt += '<tr><td>'+esc(t.id||'')+'</td><td>'+new Date(t.ts).toLocaleString('ru-RU')+'</td><td>'+esc(t.pack)+'</td><td>'+esc(t.amount)+' '+esc(t.currency||'')+'</td><td>'+esc(t.method)+'</td><td>'+(t.promo ? '<span class="pos">'+esc(t.promo)+'</span>' : '—')+'</td><td>'+esc(t.name||'')+' '+(t.username?'@'+esc(t.username):'')+' (id '+esc(t.tgid)+')</td></tr>';
   });
   document.getElementById('txTable').innerHTML = tt;
 
   // "Отдельная страница" на промокод/код через #hash — не требует отдельного роута на сервере.
-  var hash = decodeURIComponent(location.hash.slice(1));
+}
+function showDetail(){
+  const d=latest;
+  if(!d)return;
+  el('detail').classList.add('hidden');
+  let hash;
+  try{hash=decodeURIComponent(location.hash.slice(1));}catch{return;}
   if (hash) {
     var found = d.promos.find(function(p){return p.code===hash;}) || d.refs.find(function(r){return r.code===hash;});
     var det = document.getElementById('detail');
@@ -5934,14 +5997,19 @@ function render(d){
     }
   }
 }
-window.addEventListener('hashchange', load);
+window.addEventListener('hashchange', showDetail);
+window.addEventListener('storage',e=>{if(e.key==='fm_stats_token')location.reload();});
 (function(){
   var saved = localStorage.getItem('fm_stats_token');
   if (saved) load();
 })();
 </script>
 </body></html>`;
-  return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+  return new Response(html, { headers: {
+    'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store',
+    'Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
+    'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+  }});
 }
 
 // ─────────────────────── Портал медиапартнёров (facerate.online) ───────────────────────
