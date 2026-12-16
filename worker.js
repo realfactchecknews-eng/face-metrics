@@ -5543,10 +5543,73 @@ async function supportWebhook(request, env) {
 // Данные не встроены в HTML — сама страница просит токен (хранит в localStorage браузера)
 // и отдельным POST-запросом с этим токеном тянет JSON из /admin-stats/data. Так статику
 // можно смело отдавать по GET без риска — без верного ADMIN_STATS_TOKEN там пусто.
+// Отдельный запрос после входа. Недоступность аналитики не мешает заказам и выплатам.
+const DASH_STEPS = ['visit','upload','scan_start','scan_done','ai_start','ai_fail','result','pw_open','pack_pick','invoice_ok','pro_seen','pro_pick','ch_make','ch_done'];
+async function dashboardDays(env, now) {
+  const dates = Array.from({length:57}, (_,i)=>new Date(now-i*86400000).toISOString().slice(0,10));
+  const keys = dates.flatMap(d => [...DASH_STEPS.map(k=>'fn:'+d+':'+k), 'fnerr:'+d,'fnscan:'+d,'fnsrc:'+d,'orused:'+d]);
+  const values = new Map();
+  for (let i=0;i<keys.length;i+=100) {
+    const chunk = await env.RATE_LIMIT.get(keys.slice(i,i+100), {type:'text'});
+    for (const [k,v] of chunk) values.set(k,v);
+  }
+  const dict = k => {
+    try { return Object.fromEntries(Object.entries(JSON.parse(values.get(k)||'{}')).filter(([,n])=>Number.isFinite(n))); }
+    catch { return {}; }
+  };
+  return dates.slice(1).map((date,i)=>{
+    const a=values.get('orused:'+date), b=values.get('orused:'+dates[i]);
+    return {date, ...Object.fromEntries(DASH_STEPS.map(k=>[k, Number(values.get('fn:'+date+':'+k))||0])),
+      sources:dict('fnsrc:'+date), errors:dict('fnerr:'+date), scans:dict('fnscan:'+date),
+      cost:a!=null && b!=null && b>=Number(a) ? Math.round((b-a)*100)/100 : null};
+  });
+}
+async function yandexRead(url, token) {
+  const r = await fetch(url,{headers:{Authorization:'OAuth '+token},redirect:'error',signal:AbortSignal.timeout(9000)});
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+async function yandexDashboard(env, days, now) {
+  const date = i=>new Date(now-i*86400000).toISOString().slice(0,10);
+  const optional = async (token, get) => {
+    if (!token) return {state:'off'};
+    try { return {state:'ok', ...await get(token)}; }
+    catch(e) { return {state:['401','403'].includes(e.message)?'access':'error'}; }
+  };
+  const [metrika, webmaster] = await Promise.all([
+    optional(env.FACERATE_METRIKA_TOKEN,async token=>{
+      const params = new URLSearchParams({ids:'110520471', date1:date(days),date2:date(1),
+        dimensions:'ym:s:trafficSource',metrics:'ym:s:visits,ym:s:users,ym:s:bounceRate',lang:'ru',limit:'12'});
+      const r=await yandexRead('https://api-metrika.yandex.net/stat/v1/data?'+params,token);
+      return {totals:r.totals, sampled:!!r.sampled,rows:r.data.map(row=>[row.dimensions[0]?.name||'Прочее',...row.metrics])};
+    }),
+    optional(env.FACERATE_WEBMASTER_TOKEN,async token=>{
+      const base='https://api.webmaster.yandex.net/v4/user';
+      const user=await yandexRead(base,token);
+      const hosts=base+'/'+encodeURIComponent(user.user_id)+'/hosts';
+      const host=(await yandexRead(hosts,token)).hosts.find(h=>h.host_id==='https:facerate.ru:443');
+      if(!host) return {state:'nohost'};
+      const q=await yandexRead(hosts+'/'+host.host_id+'/search-queries/popular?order_by=TOTAL_CLICKS&limit=12&query_indicator=TOTAL_SHOWS&query_indicator=TOTAL_CLICKS&query_indicator=AVG_SHOW_POSITION',token);
+      return {rows:q.queries.map(x=>[x.query_text,x.indicators.TOTAL_SHOWS,x.indicators.TOTAL_CLICKS,x.indicators.AVG_SHOW_POSITION])};
+    })
+  ]);
+  return {metrika,webmaster};
+}
+
 async function adminStatsData(request, env) {
   let body; try { body = await request.json(); } catch { return json({ error: 'bad request' }); }
   if (!env.ADMIN_STATS_TOKEN || body.token !== env.ADMIN_STATS_TOKEN) {
     return new Response(JSON.stringify({ error: 'forbidden' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+  }
+  const privateJSON = data => Response.json(data, { headers:{'Cache-Control':'private, no-store'} });
+  if (body.view === 'overview') {
+    const now=Date.now();
+    const [days,report]=await Promise.all([dashboardDays(env,now),priceReport(env).catch(()=>'Отчёт временно недоступен')]);
+    return privateJSON({days,report,now});
+  }
+  if (body.view === 'yandex') {
+    const period=[7,14,28].includes(body.days)?body.days:7;
+    return privateJSON(await yandexDashboard(env,period,Date.now()));
   }
   const translog = await getList(env, 'translog');
   // ponytail: первая 1000 — см. nonPersonalRefCodes, тот же лимит операций KV.
@@ -5573,7 +5636,7 @@ async function adminStatsData(request, env) {
     const raw = await env.RATE_LIMIT.get(`payout:${id}`);
     if (raw) { try { payouts.push(JSON.parse(raw)); } catch {} }
   }
-  return json({ translog, refs, promos, payouts, generatedAt: Date.now() });
+  return privateJSON({ translog, refs, promos, payouts, generatedAt: Date.now() });
 }
 function adminStatsPage() {
   const html = `<!doctype html><html lang="ru"><head><meta charset="utf-8">
@@ -5614,6 +5677,43 @@ function adminStatsPage() {
 
 <div id="app" class="hidden">
   <h1>FACERATE STATS <button style="float:right" onclick="logout()">Выйти</button></h1>
+<style>
+:root{--dim:#b3ada2;--card:#151618;--bg:#0d0e10;--txt:#f4f2ee;--gold:#edc37c;--gold-hi:#ffe2ae}
+body{max-width:1260px;margin:auto;font-variant-numeric:tabular-nums}
+#app>h1{font-size:19px;margin:12px 0 24px}
+#overview{line-height:1.45}
+#overview h2{color:inherit;margin:0 0 12px;border:0;padding:0;font-size:16px}
+#overview small,#stamp{color:var(--dim);font-size:12px}
+#overview button,#app>h1 button{background:#242529;color:var(--txt);font-size:13px}
+#overview button[aria-pressed=true]{background:var(--gold);color:#17120a}
+#overview .barline{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin:0 0 14px}
+#overview .card{min-width:0;margin:0;border-color:#2b2c2f;padding:18px;border-radius:14px}
+#overview .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+#overview .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+#overview .metric{display:block;font-size:clamp(20px,2.1vw,30px);letter-spacing:-.7px;line-height:1.55}
+#overview .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;font-size:13px;margin:12px 0 4px}
+#overview .row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#overview .track{height:5px;border-radius:5px;background:#28292c;overflow:hidden}
+#overview .track div{background:#e2b974;height:100%}
+#overview .cols{display:flex;align-items:end;gap:clamp(2px,1vw,12px);height:150px;margin:8px 0}
+#overview .cols button{flex:1;min-width:0;padding:0;border-radius:4px 4px 0 0;background:var(--gold);min-height:4px}
+#overview .cols button:hover,#overview .cols button:focus{background:#fff1cf}
+#overview .cols button[aria-selected=true]{background:#81d9c3}
+#overview pre{white-space:pre-wrap;line-height:1.7;font:13px/1.7 inherit;font-family:inherit;color:#e3ddcf}
+#overview td,#overview th{padding:8px 5px;border-color:#292a2e}
+#overview td:not(:first-child),#overview th:not(:first-child){text-align:right}
+#overview .tablewrap{max-height:300px}
+#overview .minor{color:#86d3bc;font-weight:600}
+@media(max-width:780px){body{padding:12px}#overview .grid{grid-template-columns:1fr}#overview .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}#overview .card{padding:13px}#overview button{padding:8px}}
+</style>
+<section id="overview">
+ <div class="barline"><div id="ranges"><button data-n="7">7 дней</button> <button data-n="14">14 дней</button> <button data-n="28">28 дней</button></div>
+ <button id="refresh">Обновить</button></div>
+ <div id="stamp"></div>
+ <div id="numbers"></div>
+ <div id="searchData" class="grid"></div>
+</section>
+<h2>Партнёры и операции · весь доступный журнал</h2>
   <div class="card" id="summary"></div>
 
   <h2>Медиа-промокоды</h2>
@@ -5633,6 +5733,126 @@ function adminStatsPage() {
 
 <script>
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+let period=7, overviewData=null, overviewSeq=0, chartField='rub';
+const el=id=>document.getElementById(id);
+const fmt=(v,n=0)=>v==null||!Number.isFinite(+v)?'—':Number(v).toLocaleString('ru-RU',{maximumFractionDigits:n});
+const pct=(v,n)=>n?fmt(100*v/n,1)+'%':'—';
+const sum=(rows,k)=>rows.reduce((s,x)=>s+(Number(x[k])||0),0);
+const dashCard=(title,body)=>'<div class="card"><h2>'+esc(title)+'</h2>'+body+'</div>';
+function dashTable(head,rows){
+  if(!rows.length)return '<small>Нет данных за период</small>';
+  return '<div class="tablewrap"><table><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+
+    rows.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+}
+function dashBars(rows,base){
+  if(!rows.length)return '<small>Нет зарегистрированных событий</small>';
+  return rows.map(([label,n])=>'<div class="row"><span>'+esc(label)+'</span><b>'+fmt(n)+' · '+pct(n,base)+'</b></div><div class="track"><div style="width:'+Math.min(100,base?100*n/base:0)+'%"></div></div>').join('');
+}
+function money(tx){
+  const rub=tx.filter(t=>t.currency==='RUB');
+  const users=new Set(tx.map(t=>String(t.tgid))).size;
+  return {rub:sum(rub,'amount'),stars:sum(tx.filter(t=>t.currency==='XTR'),'amount'),orders:tx.length,users,check:rub.length?sum(rub,'amount')/rub.length:null};
+}
+function dashDraw(){
+  const {days,orders,report,now}=overviewData;
+  const cut=Math.floor(now/86400000)*86400000;
+  const make=i=>{
+    const ds=days.slice(i,i+period);
+    const tx=orders.filter(t=>t.ts>=cut-(i+period)*86400000&&t.ts<cut-i*86400000);
+    const count=k=>sum(ds,k);
+    const repeats=tx.filter(t=>t.repeat).length;
+    return {...money(tx),tx,ds,visit:count('visit'),result:count('result'),repeats,count};
+  };
+  const cur=make(0),prev=make(period),n=cur.count;
+  const range=ds=>ds[ds.length-1].date.slice(5).split('-').reverse().join('.')+' – '+ds[0].date.slice(5).split('-').reverse().join('.');
+  el('stamp').textContent=range(cur.ds)+'  /  сравнение с '+range(prev.ds)+'  ·  полные дни UTC  ·  обновлено '+new Date(now).toLocaleTimeString('ru-RU');
+  document.querySelectorAll('#ranges button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.n===period)));
+  const kpi=(title,key,unit='')=>{
+    const v=cur[key],p=prev[key],delta=p && v!=null?(v-p)/p*100:null;
+    return '<div class="card"><small>'+title+'</small><b class="metric">'+fmt(v,2)+unit+'</b><small>'+
+      (delta==null?'':('<span class="'+(delta>=0?'pos':'neg')+'">'+(delta>0?'+':'')+fmt(delta,1)+'%</span> · '))+'было '+fmt(p,2)+unit+'</small></div>';
+  };
+  let out='<div class="grid kpis">'+[kpi('Оборот в рублях','rub',' ₽'),kpi('Telegram Stars','stars',' ⭐'),kpi('Покупки','orders'),kpi('Средний чек · RUB','check',' ₽'),kpi('Визиты','visit'),kpi('Результаты','result'),kpi('Покупатели · ID','users'),kpi('Повторные оплаты','repeats')].join('')+'</div>';
+  const labels={rub:'Рубли',stars:'Stars',visit:'Визиты',orders:'Покупки'};
+  const points=cur.ds.slice().reverse().map(d=>({...d,...money(cur.tx.filter(t=>new Date(t.ts).toISOString().slice(0,10)===d.date))}));
+  const peak=Math.max(1,...points.map(d=>d[chartField]));
+  out+='<div class="card"><div class="barline"><b>По дням</b><div>'+Object.entries(labels).map(([k,l])=>'<button data-field="'+k+'" aria-pressed="'+(chartField===k)+'">'+l+'</button> ').join('')+'</div></div><div class="cols">'+
+    points.map((d,i)=>'<button data-day="'+i+'" aria-label="'+d.date+' · '+fmt(d[chartField],2)+'" style="height:'+100*d[chartField]/peak+'%"></button>').join('')+
+    '</div><div class="barline"><small>'+points[0].date+'</small><small>'+points.at(-1).date+'</small></div><div id="daily" class="minor"></div></div>';
+  const group=(key,names)=>{
+    const groups=new Map();
+    for(const t of cur.tx){const k=t[key]||'—'; if(!groups.has(k))groups.set(k,[]);groups.get(k).push(t);}
+    return dashTable(['Категория','Оплат','₽','⭐'],[...groups].sort((a,b)=>b[1].length-a[1].length).map(([k,v])=>[names[k]||k,v.length,fmt(money(v).rub,2),fmt(money(v).stars,2)]));
+  };
+  const top=k=>{
+    const map=new Map();
+    cur.ds.forEach(d=>Object.entries(d[k]).forEach(([s,v])=>map.set(s,(map.get(s)||0)+v)));
+    return [...map].sort((a,b)=>b[1]-a[1]).slice(0,10);
+  };
+  const costs=cur.ds.filter(d=>d.cost!=null);
+  const funnel=(rows,base)=>dashBars(rows.map(([l,k])=>[l,n(k)]),n(base));
+  out+='<div class="grid">'+
+    dashCard('От визита до результата',funnel([['Визит','visit'],['Загрузка фото','upload'],['Старт скана','scan_start'],['Скан готов','scan_done'],['Старт AI','ai_start'],['Показ результата','result']],'visit'))+
+    dashCard('Выбор тарифа',funnel([['Открыли тарифы','pw_open'],['Выбрали тариф','pack_pick'],['Получили счёт','invoice_ok']],'pw_open')+'<p>Выбор Pro · '+fmt(n('pro_pick'))+' из '+fmt(n('pro_seen'))+'</p><small>Счётчики сессий приблизительные. Оплаты в журнале учитываются отдельно.</small>')+
+    dashCard('Продажи по тарифам',group('pack',{p1:'1 анализ',p5:'5 анализов',h1:'Час',d1:'Сутки',m1:'Месяц',guide:'Ведение',gpdf:'PDF',pro:'Pro'}))+
+    dashCard('Способы оплаты',group('method',{card:'Карта / СБП',crypto:'Крипто',stars:'Telegram Stars'})+'<p>Повторные оплаты · '+pct(cur.repeats,cur.orders)+'</p><small>Повтор определяется по предыдущей покупке ID в доступном журнале. Оборот до комиссий и возвратов.</small>')+
+    dashCard('Источники визитов',dashBars(top('sources'),n('visit'))+'<small>Топ-10, доля от визитов. Источники записываются с 11 декабря 2026.</small>')+
+    dashCard('Канал оформления',group('channel',{mini:'Mini App',site:'Сайт',unknown:'Без метки'})+'<p>OpenRouter · '+(costs.length?'$'+fmt(sum(costs,'cost'),2):'—')+'</p><small>Снимки расхода аккаунта за '+costs.length+' из '+period+' дней. Метка канала приблизительная, источник рекламы неизвестен.</small>')+
+    dashCard('Ошибки AI',dashBars(top('errors'),n('ai_fail'))+'<p>'+fmt(n('ai_fail'))+' сессий с ошибкой</p>')+
+    dashCard('Срывы сканирования',dashTable(['Причина','Сессии'],top('scans')))+
+    '</div>'+dashCard('Эксперимент · 63 или 79 ₽','<pre>'+esc(report)+'</pre><small>Отчёт за весь эксперимент, вне фильтра дат. Доход на участника учитывает все тарифы.</small>');
+  el('numbers').innerHTML=out;
+  const highlight=i=>{
+    const p=points[i];
+    el('daily').textContent=p.date+'  ·  '+fmt(p.rub,2)+' ₽  ·  '+fmt(p.stars)+' ⭐  ·  покупок '+p.orders+'  ·  визитов '+fmt(p.visit);
+    document.querySelectorAll('[data-day]').forEach(b=>b.setAttribute('aria-selected',String(+b.dataset.day===i)));
+  };
+  document.querySelectorAll('[data-day]').forEach(b=>b.onclick=b.onfocus=b.onmouseenter=()=>highlight(+b.dataset.day));
+  highlight(points.length-1);
+  document.querySelectorAll('[data-field]').forEach(b=>b.onclick=()=>{chartField=b.dataset.field;dashDraw();});
+}
+async function overviewRequest(view){
+  const res=await fetch('/admin-stats/data',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
+    body:JSON.stringify({token:localStorage.getItem('fm_stats_token'),view,days:period})});
+  if(!res.ok)throw new Error('stats');
+  return res.json();
+}
+async function loadSearch(seq){
+  el('searchData').textContent='Яндекс · загрузка…';
+  try {
+    const {metrika:m,webmaster:w}=await overviewRequest('yandex');
+    if(seq!==overviewSeq)return;
+    const note=x=>'<small>'+({off:'Не подключено · нужен OAuth-токен только для чтения',access:'Проверьте права доступа',nohost:'Сайт https://facerate.ru отсутствует в Вебмастере'}[x.state]||'Временно недоступно')+'</small>';
+    el('searchData').innerHTML=dashCard('Метрика · '+period+' дн.',m.state==='ok'?
+      '<p>'+fmt(m.totals[0])+' визитов · '+fmt(m.totals[1])+' посетителей</p>'+dashTable(['Источник','Визиты','Люди','Отказы'],m.rows.map(r=>[r[0],fmt(r[1]),fmt(r[2]),fmt(r[3],1)+'%']))+
+      '<small>Часовой пояс счётчика'+(m.sampled?' · выборочные данные':'')+'</small>':note(m))+
+      dashCard('Вебмастер · последняя неделя',w.state==='ok'?dashTable(['Запрос','Показы','Клики','CTR','Позиция'],w.rows.map(r=>[r[0],fmt(r[1]),fmt(r[2]),pct(r[2],r[1]),fmt(r[3],1)])):note(w));
+  }catch{if(seq===overviewSeq)el('searchData').textContent='Данные Яндекса временно недоступны';}
+}
+async function startOverview(d){
+  const seq=++overviewSeq;
+  el('stamp').textContent='Обновляем показатели…';
+  el('numbers').textContent='';
+  overviewData=null;
+  loadSearch(seq);
+  try{
+    const stats=await overviewRequest('overview');
+    if(seq!==overviewSeq)return;
+    const seen=new Set();
+    const orders=d.translog.slice().sort((a,b)=>a.ts-b.ts).map(t=>{
+      const id=String(t.tgid),repeat=seen.has(id);
+      seen.add(id);
+      return {...t,repeat,channel:(t.src||'unknown').split(':')[0]};
+    });
+    overviewData={...stats,orders};dashDraw();
+  }catch{if(seq===overviewSeq)el('stamp').textContent='Сводка недоступна. Обновите страницу через минуту.';}
+}
+el('refresh').onclick=load;
+document.querySelectorAll('#ranges button').forEach(b=>b.onclick=()=>{
+  if(!overviewData)return;
+  period=+b.dataset.n;dashDraw();loadSearch(++overviewSeq);
+});
+
 function login(){
   var t = document.getElementById('tokenInput').value.trim();
   if (!t) return;
@@ -5644,9 +5864,13 @@ function load(){
   var token = localStorage.getItem('fm_stats_token');
   if (!token) return;
   fetch('/admin-stats/data', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ token: token }) })
-    .then(function(r){ if (r.status === 403) throw new Error('forbidden'); return r.json(); })
+    .then(function(r){ if (r.status === 403) throw new Error('forbidden'); if (!r.ok) throw new Error('network'); return r.json(); })
     .then(render)
-    .catch(function(){
+    .catch(function(e){
+      if (e.message !== 'forbidden') {
+        el('gateErr').textContent=el('stamp').textContent='Ошибка загрузки. Повторите попытку.';
+        return;
+      }
       document.getElementById('gateErr').textContent = 'Неверный токен.';
       localStorage.removeItem('fm_stats_token');
       document.getElementById('gate').classList.remove('hidden');
@@ -5657,6 +5881,7 @@ function render(d){
   document.getElementById('gate').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
 
+  startOverview(d);
   var totalRevenue = d.refs.reduce(function(s,r){return s+(r.revenueRub||0);},0) + d.promos.reduce(function(s,p){return s+(p.revenueRub||0);},0);
   var totalCommission = d.refs.reduce(function(s,r){return s+(r.payout||0);},0) + d.promos.reduce(function(s,p){return s+(p.earned||0);},0);
   var pendingPayouts = d.payouts.filter(function(p){return p.status==='pending';});
