@@ -4516,6 +4516,17 @@ function buyPack(pack, btn, payMethod, expectedAmount) {
   _invPre = null;   // одна ссылка — одна попытка оплаты
   (pre || invoiceReq(acc, pack, payMethod, expectedAmount)).then(function(d){
     if (btn) btn.disabled = false;
+    if (d.error === "price_changed") {
+      if (win) win.close();
+      var mode = _pwMode;
+      fetchStatus(false).then(function (st) {
+        if (st.error) throw new Error("status");
+        showPaywall("pay", st, mode);
+        var hint = document.getElementById("pwSub");
+        if (hint) hint.textContent = lang() === "ru" ? "Цена изменилась. Проверь сумму и выбери тариф ещё раз." : "Prices changed. Check the amount and choose again.";
+      }).catch(function () { if (btn) btn.textContent = t("invoiceErr"); });
+      return;
+    }
     if (d.error || !d.link) { if (win) win.close(); if (btn) btn.textContent = t("invoiceErr"); return; }
     fmStep("invoice_ok");
     if (btn) btn.textContent = t("invoiceOpening");
@@ -4532,17 +4543,6 @@ function buyPack(pack, btn, payMethod, expectedAmount) {
     } else if (W) {
       if (/^https:\/\/t\.me\//.test(d.link)) W.openTelegramLink(d.link); else W.openLink(d.link);
     } else if (win) {
-    if (d.error === "price_changed") {
-      if (win) win.close();
-      var mode = _pwMode;
-      fetchStatus(false).then(function (st) {
-        if (st.error) throw new Error("status");
-        showPaywall("pay", st, mode);
-        var hint = document.getElementById("pwSub");
-        if (hint) hint.textContent = lang() === "ru" ? "Цена изменилась. Проверь сумму и выбери тариф ещё раз." : "Prices changed. Check the amount and choose again.";
-      }).catch(function () { if (btn) btn.textContent = t("invoiceErr"); });
-      return;
-    }
       win.location = d.link;
     } else {
       // Фото уже сохранено выше: вернётся в течение 30 минут — анализ того же фото запустится сам, уже платный.
@@ -4947,6 +4947,9 @@ function showPaywall(state, st, mode) {
     // Цена с оффером результата — та же формула, что applyDiscount в воркере (ведение — без оффера).
     function payPrice(id, p, method) {
       // У Pro своя цена с сервера: доплата после оплаченного разбора и оффер уже сведены в proPct.
+      if (st && st.creditPct && (id === "p1" || id === "p5")) {
+        return offerPrice(rawPrice(p, method), st.creditPct[id], method);
+      }
       if (id === "pro") return offerPrice(rawPrice(p, method), proPct, method);
       return offerPct && id !== "guide" ? offerPrice(rawPrice(p, method), offerPct, method) : rawPrice(p, method);
     }
@@ -4963,9 +4966,6 @@ function showPaywall(state, st, mode) {
       setProWanted(id === "pro");
       if (avail.length === 1) { buyPack(id, null, avail[0], payPrice(id, p, avail[0])); return; }
       actions.innerHTML = "";
-      if (st && st.creditPct && (id === "p1" || id === "p5")) {
-        return offerPrice(rawPrice(p, method), st.creditPct[id], method);
-      }
       title.textContent = (home === renderTeaser && { p1: t("tzOpen"), p5: t("tzFive") }[id]) || (id === "pro" ? t("proTitle") : packNames[id]) || t("pwPickPack");
       sub.textContent = t("pwPickMethod");
       var firstCard = avail.find(function (m) { return m === "rub" || m === "sbp"; });
