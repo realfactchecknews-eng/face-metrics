@@ -2,27 +2,41 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-<title>FaceRate — оценка внешности и лица по фото онлайн (AI, PSL, луксмаксинг)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Оценка внешности по фото онлайн — анализ лица и PSL | FaceRate</title>
+<script>
+  // Pages serves both paths. Preserve referrals and Telegram launch data.
+  if (location.pathname === "/index.html") location.replace("/" + location.search + location.hash);
+</script>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+  {"@type":"WebSite","name":"FaceRate","url":"https://facerate.ru/","inLanguage":"ru"},
+  {"@type":"WebApplication","name":"FaceRate","url":"https://facerate.ru/","operatingSystem":"Web","applicationCategory":"LifestyleApplication","description":"Анализ пропорций лица по фото и расчёт балла PSL."}
+]}
+</script>
+<noscript><style>
+#introOverlay, #beginBtn, #langBtn, #muteBtn, #landBottom, #landDemo, .land-fact-block {display:none!important}
+#landingSection {visibility:visible!important;opacity:1!important}
+</style></noscript>
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png" />
 <link rel="apple-touch-icon" href="favicon-180.png" />
 <link rel="canonical" href="https://facerate.ru/" />
-<meta name="description" content="Бесплатная оценка внешности и лица по фото с помощью AI: PSL-балл, геометрия лица, разбор по 8 категориям и персональные рекомендации по луксмаксингу." />
+<meta name="description" content="Оцени внешность по фото с помощью ИИ. Узнай свой балл PSL, изучи пропорции лица на 3D-сетке и посмотри, какие черты влияют на результат." />
 <meta name="verify-admitad" content="d241893a1e" />
 <meta name="takprodam-verification" content="26fe5a75-ac43-47ea-93c3-ad3909b9c978" />
 
 <!-- OG / превью при шере в мессенджерах и соцсетях -->
 <meta property="og:type" content="website" />
 <meta property="og:title" content="FaceRate — оценка внешности по фото" />
-<meta property="og:description" content="Узнай свой балл PSL: ИИ разберёт лицо по 478 точкам. Первый разбор бесплатно." />
+<meta property="og:description" content="Узнай свой балл PSL: ИИ разберёт лицо по 478 точкам. Бесплатный разбор раз в неделю через Telegram." />
 <meta property="og:image" content="https://facerate.ru/og.png" />
 <meta property="og:url" content="https://facerate.ru/" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="zen-verification" content="3OaMGH9M7VytOCY5pM7t4hjis97AQTIbLQ6TFWSDpoaOyhz5oCIbioCrn5yrwP9d" />
 
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400&family=Cormorant+Garamond:wght@300;400;500&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="style.css?v=72" />
+<link rel="stylesheet" href="style.css?v=73" />
 
 <!-- Yandex.Metrika counter -->
 <script type="text/javascript">
@@ -48,11 +62,11 @@
   </div>
   <div class="intro-body">
     <div class="intro-label">EST. 2025</div>
-    <h1 class="intro-title">
+    <div class="intro-title">
       <span class="iw" id="iw1">ASCEND</span>
       <span class="ia">&amp;</span>
       <span class="iw" id="iw2">FORGET</span>
-    </h1>
+    </div>
     <p class="intro-tagline">AI &middot; POWERED &middot; AESTHETIC &middot; ANALYSIS</p>
     <div class="intro-line"></div>
   </div>
@@ -66,10 +80,12 @@
     <span class="lc lc-bl"></span><span class="lc lc-br"></span>
   </div>
   <div class="land-inner">
+    <div class="fr-hero">
 
     <div class="land-top">
       <p class="land-brand">ASCEND &amp; FORGET</p>
-      <p class="land-quote" id="landQuote"></p>
+      <h1 class="fr-title" data-en="Face analysis from a photo">Оценка внешности по фото</h1>
+      <p class="fr-lead" data-en="See your PSL score and explore your facial proportions on a 3D mesh built from 478 landmarks.">Узнай свой балл PSL и изучи пропорции лица на 3D-сетке из 478 точек.</p>
     </div>
 
     <!-- Black pill -->
@@ -79,34 +95,7 @@
           width="600" height="250" alt="" aria-hidden="true" decoding="async" />
       </div>
       <div class="bp-pill-shd"></div>
-      <p class="bp-legend" id="bpLegend">TAKE THE GOLD PILL</p>
-    </div>
-
-    <div class="land-stats">
-      <div class="land-stat ls-a" style="--d:0.05s">
-        <span class="lst-num" data-target="478">0</span>
-        <span class="lst-label">LANDMARKS</span>
-      </div>
-      <div class="land-stat ls-a" style="--d:0.15s">
-        <span class="lst-num" data-target="8">0</span>
-        <span class="lst-label">CATEGORIES</span>
-      </div>
-      <div class="land-stat ls-a" style="--d:0.25s">
-        <span class="lst-num" data-target="92" data-suffix="%">0%</span>
-        <span class="lst-label">SYM TARGET</span>
-      </div>
-      <div class="land-stat ls-a" style="--d:0.35s">
-        <span class="lst-num" data-decimal="1" data-target="1.618">0.000</span>
-        <span class="lst-label">GOLDEN RATIO</span>
-      </div>
-    </div>
-
-    <div class="land-fact-block ls-a" style="--d:0.55s">
-      <span class="land-fact-eye">LOOKSMAXX INSIGHT</span>
-      <div class="land-fact-wrap">
-        <div class="land-fact-bar"></div>
-        <p class="land-fact" id="landFact"></p>
-      </div>
+      <p class="bp-legend" id="bpLegend">FACERATE · PSL 0–8</p>
     </div>
 
     <button id="beginBtn" class="btn-begin ls-a" style="--d:0.75s">
@@ -117,6 +106,43 @@
       </span>
     </button>
 
+    <button type="button" id="landDemo" data-en="View sample report">Посмотреть пример разбора</button>
+    <noscript>Для загрузки фотографии включи JavaScript. Статьи и ответы на вопросы доступны ниже.</noscript>
+    </div>
+    <section class="fr-guide" lang="ru" aria-label="Об анализе">
+      <div class="land-stats">
+        <div><span class="lst-num" data-target="478">478</span><span class="lst-label">точек лица</span></div>
+        <div><span class="lst-num" data-target="8">8</span><span class="lst-label">категорий</span></div>
+        <div><span class="lst-num" data-target="10">10</span><span class="lst-label">замеров</span></div>
+      </div>
+      <h2>Как работает FaceRate</h2>
+      <p>Загрузи снимок анфас. Если есть фото в профиль, добавь и его. ИИ находит ориентиры лица, а FaceRate сравнивает расстояния и углы между ними. На интерактивной сетке можно рассмотреть каждый доступный замер.</p>
+    <div class="land-fact-block ls-a" style="--d:0.55s">
+      <span class="land-fact-eye" id="landQuote">Совет для снимка</span>
+      <div class="land-fact-wrap">
+        <div class="land-fact-bar"></div>
+        <p class="land-fact" id="landFact"></p>
+      </div>
+    </div>
+
+
+      <h2>Частые вопросы</h2>
+      <details><summary>Что означает балл PSL?</summary><p>Это оценка по шкале от 0 до 8. На неё влияют пропорции лица, ракурс и освещение. Балл описывает конкретный снимок и зависит от методики. <a href="/psl-shkala.html">Как читать шкалу PSL</a></p></details>
+      <details><summary>Что доступно бесплатно?</summary><p>Раз в неделю через Telegram доступны балл PSL, тир, две категории и замеры на 3D-сетке. В платном отчёте — все восемь категорий, десять замеров и рекомендации.</p></details>
+      <details><summary>Как сделать фото для анализа?</summary><p>Держи камеру на уровне глаз, смотри прямо и отключи фильтры. <a href="/kak-sfotografirovatsya.html">Инструкция по съёмке</a></p></details>
+      <details><summary>Как обрабатываются фотографии?</summary><p>Загружай только свои снимки. Перед анализом ознакомься с <a href="/privacy.html">политикой конфиденциальности</a> и <a href="/terms.html">условиями сервиса</a>.</p></details>
+      <nav aria-label="Академия FaceRate">
+        <h2>Академия FaceRate</h2>
+        <a href="/looksmaxxing.html">С чего начать луксмаксинг</a>
+        <a href="/tablica-luksmaksinga.html">Таблица луксмаксинга</a>
+        <a href="/tip-lica.html">Как определить форму лица</a>
+        <a href="/canthal-tilt.html">Наклон уголков глаз</a>
+        <a href="/research.html">Исследования FaceRate</a>
+        <a href="/glossary.html">Словарь терминов</a>
+        <a href="/faq.html">Все вопросы и ответы</a>
+      </nav>
+      <button class="btn-begin" id="landBottom" type="button">Начать анализ →</button>
+    </section>
   </div>
 </div>
 
@@ -708,7 +734,7 @@
      CC-BY-4.0, оставлена как исходник для пересъёмки:
      https://sketchfab.com/3d-models/pill-capsule-93518f94ebd540c3b9da45ab67cf5590 -->
 <script src="visit.js?v=1"></script>
-<script src="app.js?v=205"></script>
+<script src="app.js?v=207"></script>
 <script src="sharevideo.js?v=6"></script>
 <script src="pro.js?v=4" defer></script>
 

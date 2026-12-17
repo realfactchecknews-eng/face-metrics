@@ -30,13 +30,9 @@ const MESH_GROUPS = [
 ];
 
 const FACTS = [
-  "Positive canthal tilt -> hunter eyes. The most sought-after eye shape in looksmaxxing -- signals dominance and sexual dimorphism.",
-  "fWHR 1.9-2.1: optimal facial width-to-height ratio. Correlates with perceived dominance and masculine structure.",
-  "Facial symmetry above 90% is present in fewer than 4% of the global population. Every percentage point counts.",
-  "Ideal gonial angle 120-125 degrees defines a sharp, well-defined mandible. Too acute looks harsh; too obtuse -- recessed.",
-  "Forward maxillary projection creates midface harmony, optimal lip support, and prevents the hollow under-eye look.",
-  "Bizygomatic-to-bigonial taper ratio 1.2-1.35 signals superior facial structure -- wide cheekbones, tapered jaw.",
-  "Interpupillary distance 62-65mm is the ideal orbital spacing. Too wide or too narrow alters face perception significantly.",
+  "Встань лицом к окну. Ровный свет поможет избежать резких теней.",
+  "Держи голову прямо. Даже небольшой наклон меняет видимый угол глаз.",
+  "Отойди от камеры и используй таймер. Селфи с близкого расстояния искажает пропорции."
 ];
 
 const AI_PHASES = [
@@ -402,7 +398,7 @@ var I18N = {
   },
 };
 
-function lang() { return localStorage.getItem("fm-lang") || "en"; }
+function lang() { return localStorage.getItem("fm-lang") || "ru"; }
 function t(key) { return (I18N[lang()] && I18N[lang()][key]) || I18N.en[key] || key; }
 function setLang(l) { localStorage.setItem("fm-lang", l); applyLang(); }
 
@@ -464,6 +460,12 @@ function applyLang() {
   var lb = document.getElementById("langBtn");
   if (lb) lb.textContent = lang() === "en" ? "RU" : "EN";
   document.documentElement.lang = lang();
+  document.querySelectorAll("#landingSection [data-en]").forEach(function(el) {
+    if (!el.dataset.ru) el.dataset.ru = el.textContent;
+    el.textContent = lang() === "en" ? el.dataset.en : el.dataset.ru;
+  });
+  var guide = document.querySelector(".fr-guide");
+  if (guide) guide.hidden = lang() === "en";
   // футер-ссылки пересобраны — перевесить обработчики data-view
   document.querySelectorAll("#mainFooter [data-view]").forEach(function(a){
     a.addEventListener("click", function(e){ e.preventDefault(); if (window.fmOpenView) window.fmOpenView(a.getAttribute("data-view")); });
@@ -471,16 +473,6 @@ function applyLang() {
 }
 
 (function initLang() {
-  // Язык по устройству вместо экрана выбора: до меню не доходили 23% новых посетителей.
-  // Русский — если он есть среди языков устройства или заход из Telegram (весь наш трафик
-  // оттуда русский, а телефоны бывают на английском). Сменить можно кнопкой RU/EN в углу.
-  try {
-    if (!localStorage.getItem("fm-lang")) {
-      var ru = (navigator.languages || [navigator.language || ""]).some(function(l){ return /^(ru|uk|be|kk)/i.test(l); })
-        || isTgInAppBrowser() || /utm_source=telegram/.test(location.search);
-      localStorage.setItem("fm-lang", ru ? "ru" : "en");
-    }
-  } catch (e) {}
   applyLang();
   var lb = document.getElementById("langBtn");
   if (lb) lb.addEventListener("click", function(){ setLang(lang() === "en" ? "ru" : "en"); });
@@ -523,9 +515,10 @@ function startLanding() {
   el.classList.add("landing-visible");
   setTimeout(countUpStats, 200 * f);
   setTimeout(function() {
-    typeWriter(document.getElementById("landQuote"), "“Every measurement tells a story.”", FM_FAST_LOAD ? 14 : 38);
+    typeWriter(document.getElementById("landQuote"), "Совет для снимка", FM_FAST_LOAD ? 14 : 38);
   }, 500 * f);
   setTimeout(function() {
+    if (!el.isConnected) return;
     showFact(0);
     factTimer = setInterval(function() {
       factIdx = (factIdx + 1) % FACTS.length;
@@ -629,9 +622,10 @@ var FM_FAST_LOAD = (function() {
   return recent;
 })();
 
-// Ссылки со статей (fwhr.html и т.п.) ведут на index.html#analyze —
+// Ссылки со статей (fwhr.html и т.п.) ведут на /#analyze —
 // сразу показываем экран загрузки фото, без интро/лендинга/меню.
 function jumpToAnalysis() {
+  clearInterval(factTimer);
   fmStep("upload_view");
   var landing = document.getElementById("landingSection");
   if (landing && landing.parentNode) landing.remove();
@@ -647,17 +641,23 @@ function runIntro() {
   // open=analyze — для кнопки меню бота: ей нельзя передать startapp, а хеш занимает Telegram.
   var skipToAnalysis = location.hash === "#analyze" || (TG_MINI && /^(analyze|ads_|ch_)/.test(TG_MINI.start || "")) || !!chalIncomingId()
     || /[?&]open=analyze(&|$)/.test(location.search) || !!readResumePhotos();
-  var delay = skipToAnalysis ? 0 : (FM_FAST_LOAD ? 500 : 1300);
-  if (overlay) {
-    setTimeout(function() {
-      overlay.classList.add("intro-exit");
-      overlay.addEventListener("transitionend", function() {
-        overlay.remove();
-        if (skipToAnalysis) afterJump(); else startLanding();
-      }, { once: true });
-    }, delay);
-  } else {
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function finishIntro() {
+    if (overlay) overlay.remove();
     if (skipToAnalysis) afterJump(); else startLanding();
+  }
+  if (!overlay || reduced || skipToAnalysis) {
+    finishIntro();
+  } else {
+    function fadeIntro() {
+      if (!overlay.isConnected || overlay.classList.contains("intro-exit")) return;
+      overlay.classList.add("intro-exit");
+      function finishOnce() { if (overlay.isConnected) finishIntro(); }
+      overlay.addEventListener("transitionend", finishOnce, { once: true });
+      setTimeout(finishOnce, 1100);
+    }
+    overlay.addEventListener("click", fadeIntro, { once: true });
+    setTimeout(fadeIntro, FM_FAST_LOAD ? 300 : 850);
   }
   // Вход мог завершиться, пока вкладка была выгружена: аккаунт уже сохранён, фото ждёт.
   // Иначе фото поднимет onLoginSuccess, когда допишется опрос входа.
@@ -673,6 +673,14 @@ window.addEventListener("DOMContentLoaded", function() {
   // 07.12.2026: «Начать анализ» — сразу на загрузку фото, меню — кнопкой «← Меню». Раньше открывалось
 // меню, а кнопка анализа на телефоне была ниже первого экрана: до загрузки доходили 59% посетителей.
   if (beginBtn) beginBtn.addEventListener("click", jumpToAnalysis);
+  var bottom = document.getElementById("landBottom");
+  if (bottom) bottom.addEventListener("click", jumpToAnalysis);
+  var sample = document.getElementById("landDemo");
+  if (sample) sample.addEventListener("click", function() {
+    jumpToAnalysis();
+    var demo = document.getElementById("demoBlock");
+    if (demo) demo.scrollIntoView({block:"center"});
+  });
   // Вариант «балл без входа»: обещание на экране загрузки — без Telegram (data-i18n, чтобы смена языка не вернула старое).
   if (freeGuestOn()) { var dl = document.querySelector('[data-i18n="demoL1"]'); if (dl) { dl.setAttribute("data-i18n", "demoL1g"); dl.textContent = t("demoL1g"); } }
   try { initDemo(); } catch (e) { console.error(e); }
