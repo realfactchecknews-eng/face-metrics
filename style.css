@@ -3401,3 +3401,22 @@ html.ds-lock,html.ds-lock body{overflow:hidden}
   #landingSection *, #introOverlay * { animation-duration:.01ms!important; animation-delay:0s!important }
 }
 body:has(#landingSection.landing-visible) #langBtn {opacity:1;pointer-events:auto}
+
+#sampleDialog {
+  margin:auto; padding:0; width:min(560px,94vw); max-height:92vh; max-height:92dvh;
+  color:var(--text-bright); background:var(--bg-card); border:1px solid #c4a46b66;
+  overscroll-behavior:contain;
+}
+#sampleDialog::backdrop { background:rgba(0,0,0,.84) }
+#sampleDialog header {
+  position:sticky; top:0; z-index:5; display:flex; align-items:center;
+  justify-content:space-between; padding:4px 16px; background:var(--bg-card);
+  border-bottom:1px solid #c4a46b33; font:14px Manrope,Arial,sans-serif;
+}
+#sampleClose { background:none; color:var(--accent); border:none; font:inherit; min-height:44px; cursor:pointer }
+#sampleDialog .demo-card { margin:0; padding:16px; border:0 }
+#sampleDialog .eyebrow { display:none }
+#sampleDialog .demo-list, #sampleDialog .prop-note { color:#c3bdb3 }
+@media (prefers-reduced-motion:no-preference) {
+  #sampleDialog[open] { animation:landItemIn .28s ease-out }
+}

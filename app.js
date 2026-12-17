@@ -460,7 +460,7 @@ function applyLang() {
   var lb = document.getElementById("langBtn");
   if (lb) lb.textContent = lang() === "en" ? "RU" : "EN";
   document.documentElement.lang = lang();
-  document.querySelectorAll("#landingSection [data-en]").forEach(function(el) {
+  document.querySelectorAll("#landingSection [data-en], #sampleDialog [data-en]").forEach(function(el) {
     if (!el.dataset.ru) el.dataset.ru = el.textContent;
     el.textContent = lang() === "en" ? el.dataset.en : el.dataset.ru;
   });
@@ -675,12 +675,6 @@ window.addEventListener("DOMContentLoaded", function() {
   if (beginBtn) beginBtn.addEventListener("click", jumpToAnalysis);
   var bottom = document.getElementById("landBottom");
   if (bottom) bottom.addEventListener("click", jumpToAnalysis);
-  var sample = document.getElementById("landDemo");
-  if (sample) sample.addEventListener("click", function() {
-    jumpToAnalysis();
-    var demo = document.getElementById("demoBlock");
-    if (demo) demo.scrollIntoView({block:"center"});
-  });
   // Вариант «балл без входа»: обещание на экране загрузки — без Telegram (data-i18n, чтобы смена языка не вернула старое).
   if (freeGuestOn()) { var dl = document.querySelector('[data-i18n="demoL1"]'); if (dl) { dl.setAttribute("data-i18n", "demoL1g"); dl.textContent = t("demoL1g"); } }
   try { initDemo(); } catch (e) { console.error(e); }
@@ -1855,14 +1849,36 @@ function mesh3dMount(host, o) {
 // из face_landmarker.task), а не на чьём-то фото. Данные грузятся, только когда блок виден.
 function initDemo() {
   var card = document.getElementById("demoBlock");
-  if (!card || !("IntersectionObserver" in window)) return;
+  if (!card) return;
   var cta = document.getElementById("demoCta");
-  // С загруженным фото нижняя кнопка запускает анализ: иначе человек долистывал до неё,
-  // видел «Загрузить своё фото» и листал обратно наверх к «Анализировать».
-  if (cta) cta.addEventListener("click", function () { if (frontImg) analyzeBtn.click(); else fileInput.click(); });
-  var io = new IntersectionObserver(function (en) {
-    if (!en[0].isIntersecting) return;
-    io.disconnect();
+  var dialog = document.getElementById("sampleDialog");
+  var sample = document.getElementById("landDemo");
+  var home = card.parentNode, next = card.nextSibling;
+  if (sample && dialog) {
+    sample.addEventListener("click", function () {
+      document.getElementById("sampleContent").appendChild(card);
+      dialog.showModal();
+      dialog.scrollTop = 0;
+      loadDemo();
+    });
+    document.getElementById("sampleClose").addEventListener("click", function () { dialog.close(); });
+    dialog.addEventListener("close", function () {
+      if (!dialog.open) home.insertBefore(card, next);
+    });
+  }
+  if (cta) cta.addEventListener("click", function () {
+    if (dialog && dialog.open) {
+      dialog.close();
+      jumpToAnalysis();
+      return;
+    }
+    if (frontImg) analyzeBtn.click(); else fileInput.click();
+  });
+  var io, loaded = false;
+  function loadDemo() {
+    if (loaded) return;
+    loaded = true;
+    if (io) io.disconnect();
     fmStep("demo_seen");
     fetch("assets/demo-face.json").then(function (r) { return r.json(); }).then(function (d) {
       // Эталон в сантиметрах, Y вверх, Z к зрителю — переводим в «пиксели кадра», как у живого скана.
@@ -1872,9 +1888,20 @@ function initDemo() {
       var base = mesh3dMeasures(lm, metrics, P, 0, false), all = mesh3dMeasures(lm, metrics, P, 0, true);
       mesh3dMount(document.getElementById("demoMesh"), { lm: lm, matrix: null, edges: d.e, measures: base,
         chips: document.getElementById("demoChips"), locked: all.length - base.length });
-    }).catch(function () { card.hidden = true; });
-  }, { rootMargin: "200px" });
-  io.observe(card);
+    }).catch(function () {
+      var mesh = document.getElementById("demoMesh");
+      mesh.hidden = true;
+      document.getElementById("demoChips").textContent = lang() === "en"
+        ? "3D preview unavailable. Try reloading the page."
+        : "Не удалось загрузить 3D-модель. Попробуй обновить страницу.";
+    });
+  }
+  if ("IntersectionObserver" in window) {
+    io = new IntersectionObserver(function (entries) {
+      if (entries.some(function (entry) { return entry.isIntersecting; })) loadDemo();
+    }, { rootMargin: "200px" });
+    io.observe(card);
+  } else loadDemo();
 }
 
 // Блок сетки в отчёте. Только для свежего анализа: у отчёта из истории точки на странице
