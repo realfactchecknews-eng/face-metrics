@@ -7542,6 +7542,7 @@ async function pickTip(env, tgid, week) {
 const FUNNEL_STEPS = [
   ['visit', 'Открыли сайт'], ['mini', 'Открыли как мини-апп'], ['landing', 'Увидели лендинг'], ['menu', 'Открыли меню'], ['upload_view', 'Экран загрузки'],
   ['demo_seen', 'Увидели пример'], ['upload', 'Загрузили фото'], ['scan_start', 'Запустили скан'], ['scan_side', 'Скан с профилем'],
+  ['scan_retry', 'Повтор скана 2048'], ['scan_recovered', 'Повтор нашёл лицо'], ['scan_skip_anim', 'Пропуск анимации замеров'],
   ['scan_done', 'Скан завершён'], ['scan_fail', 'Скан сорвался'], ['gate_auth', 'Гейт: вход'], ['auth_ok', 'Вошли с гейта'],
   ['gate_sub', 'Гейт: подписка'], ['sub_ok', 'Подписались с гейта'], ['gate_pay', 'Гейт: оплата'], ['ai_start', 'Пошли в модель'], ['result', 'Увидели результат'],
   ['ai_fail', 'Ошибка модели'],
@@ -7587,7 +7588,8 @@ const FUNNEL_FAIL_CODE = /^(E-[A-Z]{2,4}|E-\d{3}|H\d{3}|NET|JS|auth|sub|limit|ip
 const FUNNEL_SRC = 'direct|tg|mini(_ads_[a-z0-9_]{1,20})?|yandex|google|search|tiktok|vk|youtube|insta|utm_[a-z0-9_]{1,24}|art_[a-z0-9_-]{1,30}|ref_[a-z0-9.-]{1,40}';
 const FUNNEL_CODED = {
   ai_fail: ['fnerr', FUNNEL_FAIL_CODE],
-  scan_fail: ['fnscan', /^(NOFACE|MP|DETECT|LEFTLOAD|LEFT|JS)$/],
+  scan_retry: ['fnretry', /^(CANVAS|DRAW|DETECT)$/],
+  scan_fail: ['fnscan', /^(NOFACE|MP|CANVAS|DRAW|DETECT|SIDE|LEFTLOAD|LEFT|JS)$/],
   // Источник захода (11.12.2026, fmVisitSource в visit.js). Чужой мусор уходит в other.
   visit: ['fnsrc', new RegExp(`^(${FUNNEL_SRC})$`)],
   // Открытие статьи: «страница:источник» (visit.js с data-art).
@@ -7628,6 +7630,7 @@ async function funnelText(env, days) {
     }
     return Object.entries(errs).sort((x, y) => y[1] - x[1]).map(([c, n]) => `${c} ${n}`).join(', ');
   };
+  const retryLine = await codeLine('fnretry');
   const errLine = await codeLine('fnerr'), scanLine = await codeLine('fnscan'), srcLine = await codeLine('fnsrc');
   // Статьи: «страница:источник» → итоги по страницам и по источникам.
   const art = { page: {}, src: {} };
@@ -7646,6 +7649,7 @@ async function funnelText(env, days) {
     + (srcLine ? `\n\nОткуда пришли (с 11.12): ${srcLine}` : '')
     + (artTotal ? `\n\nСтатьи, открытий ${artTotal}: ${top(art.page)}\nНа статьи пришли из: ${top(art.src)}` : '')
     + (errLine ? `\n\nОшибки по кодам: ${errLine}` : '')
+    + (retryLine ? `\nПричины повторов скана: ${retryLine}` : '')
     + (scanLine ? `\nСрывы скана: ${scanLine}` : '');
 }
 

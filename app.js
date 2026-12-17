@@ -1955,38 +1955,67 @@ var _scanStage = null;
 function scanFail(code) { _scanStage = null; fmStep("scan_fail", code); }
 window.addEventListener("pagehide", function() { if (_scanStage) scanFail(_scanStage === "load" ? "LEFTLOAD" : "LEFT"); });
 
+// Keep detector coordinates and all measurements at source resolution.
+// Only retry on a technical fault, never because a face was not found.
+function detectScanFrame(img, fl) {
+  var longest = Math.max(img.naturalWidth, img.naturalHeight);
+  for (var attempt = 0; attempt < 2; attempt++) {
+    var work = document.createElement("canvas");
+    var scale = attempt ? Math.min(1, 2048 / longest) : 1;
+    try {
+      _scanStage = "CANVAS";
+      work.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      work.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      var g = work.getContext("2d");
+      if (!g || (g.isContextLost && g.isContextLost())) throw new Error("Canvas unavailable");
+      _scanStage = "DRAW";
+      if (scale === 1) g.drawImage(img, 0, 0);
+      else {
+        g.imageSmoothingQuality = "high";
+        g.drawImage(img, 0, 0, work.width, work.height);
+      }
+      if (g.isContextLost && g.isContextLost()) throw new Error("Canvas lost");
+      _scanStage = "DETECT";
+      var results = fl.detect(work);
+      if (!results || !results.faceLandmarks) throw new Error("Invalid landmark result");
+      if (attempt && results.faceLandmarks.length) fmStep("scan_recovered");
+      return { work: work, results: results };
+    } catch (err) {
+      work.width = work.height = 0;
+      if (attempt || longest <= 2048) throw err;
+      fmStep("scan_retry", _scanStage);
+    }
+  }
+}
+
 async function processImage(img, sideImage) {
   try {
     _scanStage = "load";
     var fl = await initFaceLandmarker();
-    _scanStage = "detect";
-    canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
-    ctx.drawImage(img, 0, 0);
-
-    cleanImageCanvas = document.createElement("canvas");
-    window.cleanImageCanvas = cleanImageCanvas;   // нужен рендеру видео (sharevideo.js)
-    cleanImageCanvas.width  = canvas.width;
-    cleanImageCanvas.height = canvas.height;
-    cleanImageCanvas.getContext("2d").drawImage(img, 0, 0);
-
+    // Drop the previous preview before allocating a full-size detector input.
+    canvas.width = canvas.height = 1;
+    cleanImageCanvas = cleanSideCanvas = window.cleanImageCanvas = null;
+    var frame = detectScanFrame(img, fl);
+    var results = frame.results;
+    loadingCard.classList.add("hidden");
+    if (!results.faceLandmarks.length) {
+      frame.work.width = frame.work.height = 0;
+      scanFail("NOFACE"); showError(t("errNoFace"), true); return;
+    }
+    cleanImageCanvas = window.cleanImageCanvas = frame.work;
+    // Keep the original 1:1 profile draw for byte-identical JPEG encoding.
+    // Allocate it only after successful detection.
+    cleanSideCanvas = null;
     if (sideImage) {
+      _scanStage = "SIDE";
       cleanSideCanvas = document.createElement("canvas");
-      cleanSideCanvas.width  = sideImage.naturalWidth;
+      cleanSideCanvas.width = sideImage.naturalWidth;
       cleanSideCanvas.height = sideImage.naturalHeight;
       cleanSideCanvas.getContext("2d").drawImage(sideImage, 0, 0);
-    } else {
-      cleanSideCanvas = null;
-    }
-
-    // IMAGE mode: detect() is synchronous and returns results directly.
-    var results = fl.detect(cleanImageCanvas);
-    loadingCard.classList.add("hidden");
-    if (!results.faceLandmarks || !results.faceLandmarks.length) {
-      scanFail("NOFACE"); showError(t("errNoFace"), true); return;
     }
     _scanStage = "anim";
     var raw = results.faceLandmarks[0];
-    var w   = canvas.width, h = canvas.height;
+    var w = frame.work.width, h = frame.work.height;
     // z у MediaPipe примерно в том же масштабе, что x, поэтому множитель тот же.
     // Нужен, чтобы оценить поворот головы.
     var lm  = raw.map(function(p) { return { x: p.x * w, y: p.y * h, z: p.z * w }; });
@@ -2010,13 +2039,25 @@ async function processImage(img, sideImage) {
     // Маска «человек / фон» для досье считается, пока идёт анимация скана: к гейту уже готова.
     window._fmSeg = null;
     if (dossierOn()) segPerson(cleanImageCanvas).then(function (m) { window._fmSeg = m; });
-    runFaceAnimation(lm, metrics, function() {
+    // Only the animation and its snapshot use the smaller coordinate space.
+    var previewScale = Math.min(1, 1600 / Math.max(w, h));
+    canvas.width = Math.max(1, Math.round(w * previewScale));
+    canvas.height = Math.max(1, Math.round(h * previewScale));
+    var preview = previewScale === 1 ? lm : raw.map(function(p) {
+      return { x: p.x * canvas.width, y: p.y * canvas.height, z: p.z * canvas.width };
+    });
+    function afterScan() {
       resultsDiv.classList.remove("hidden");
       gateThenAI(metrics, shapeInfo);
-    });
+    }
+    if (!ctx || (ctx.isContextLost && ctx.isContextLost())) {
+      fmStep("scan_skip_anim");
+      afterScan();
+    } else runFaceAnimation(preview, metrics, afterScan);
   } catch (err) {
     console.error(err);
-    scanFail(_scanStage === "load" ? "MP" : _scanStage === "detect" ? "DETECT" : "JS");
+    scanFail(_scanStage === "load" ? "MP" :
+      ["CANVAS", "DRAW", "DETECT", "SIDE"].includes(_scanStage) ? _scanStage : "JS");
     showError(t("errGeneric"));
   }
 }
@@ -2037,7 +2078,7 @@ function animateScan(lm, metrics, duration, onComplete) {
     var progress = Math.min((now - t0) / duration, 1);
     var scanY    = _easeInOut(progress) * canvas.height;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(cleanImageCanvas, 0, 0);
+    ctx.drawImage(cleanImageCanvas, 0, 0, canvas.width, canvas.height);
     // Мягкая градиентная затемняющая маска ниже линии сканирования
     var maskEnd = Math.min(canvas.height, scanY + canvas.height * 0.55);
     var mask = ctx.createLinearGradient(0, scanY, 0, maskEnd);
@@ -2050,7 +2091,7 @@ function animateScan(lm, metrics, duration, onComplete) {
     drawScannerCrosshairs(lm, scanY);
     if (progress < 1) { requestAnimationFrame(frame); return; }
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(cleanImageCanvas, 0, 0);
+    ctx.drawImage(cleanImageCanvas, 0, 0, canvas.width, canvas.height);
     drawFullMesh(lm);
     animateMeasurements(lm, metrics, onComplete);
   }
@@ -2139,7 +2180,9 @@ function drawFullMesh(lm) {
 function animateMeasurements(lm, metrics, onComplete) {
   var snap = document.createElement("canvas");
   snap.width = canvas.width; snap.height = canvas.height;
-  snap.getContext("2d").drawImage(canvas, 0, 0);
+  var snapshot = snap.getContext("2d");
+  if (!snapshot || (snapshot.isContextLost && snapshot.isContextLost())) { fmStep("scan_skip_anim"); onComplete(); return; }
+  snapshot.drawImage(canvas, 0, 0);
   var PHASE_DUR = 460;
   var NUM = 4;
   var t0  = performance.now();
@@ -2166,6 +2209,7 @@ function animateMeasurements(lm, metrics, onComplete) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(snap, 0, 0);
       for (var j = 0; j < NUM; j++) drawPhase(j, 1);
+      snap.width = snap.height = 0;
       setTimeout(onComplete, 320);
     }
   }

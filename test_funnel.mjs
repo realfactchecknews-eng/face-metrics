@@ -64,3 +64,17 @@ assert.equal(gateGeoWord({ value: 0.8, avg: 1 }), 'pwGeoBelow');
 const render = a.match(/^function renderGateGeo[\s\S]*?^\}/m)[0];
 assert.ok(!/r\.verdict/.test(render), 'на гейте снова оценочные слова');
 console.log('счётчик воронки и слова на гейте: все проверки прошли');
+
+// Successful retries must not inflate the final scan failure counters.
+for (const code of ['CANVAS','DRAW','DETECT','unexpected']) {
+  await funnelHit(req({ step: 'scan_retry', code }), env);
+}
+const retryKey = [...store.keys()].find(k => k.startsWith('fnretry:'));
+assert.deepEqual(JSON.parse(store.get(retryKey)), { CANVAS: 1, DRAW: 1, DETECT: 1, other: 1 });
+await funnelHit(req({ step: 'scan_recovered' }), env);
+assert.equal(JSON.parse(store.get(scanKey)).CANVAS, undefined);
+for (const code of ['CANVAS','DRAW','SIDE','DETECT']) {
+  await funnelHit(req({ step: 'scan_fail', code }), env);
+  assert.equal(JSON.parse(store.get(scanKey))[code], 1);
+}
+assert.match(await funnelText(env, 1), /Причины повторов скана: CANVAS 1/);
