@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>Луксмаксинг: что это такое, с чего начать и что реально работает | FaceRate</title>
+<title>Луксмаксинг — оценка внешности по фото и балл PSL | FaceRate</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
 <link rel="canonical" href="https://facerate.ru/looksmaxxing.html" />
-<meta name="description" content="Луксмаксинг (looksmaxxing) — что это такое простыми словами: софтмаксинг и хардмаксинг, PSL и тиры, что меняется за неделю и за три месяца, чего делать нельзя и с чего начать." />
-<meta property="og:title" content="Луксмаксинг: что это такое и с чего начать" />
+<meta name="description" content="Оцени внешность по фото, узнай балл PSL и изучи пропорции лица на 3D-сетке. Попробуй интерактивный пример и выбери, с чего начать луксмаксинг." />
+<meta property="og:title" content="Луксмаксинг — оценка внешности по фото | FaceRate" />
 <meta property="og:description" content="Что такое луксмаксинг простыми словами: софтмаксинг и хардмаксинг, PSL и тиры, что работает и что опасно." />
 <meta property="og:type" content="article" />
 <meta property="og:url" content="https://facerate.ru/looksmaxxing.html" />
@@ -36,19 +36,114 @@
   }
 </script>
 <!-- /Yandex.Metrika counter -->
+<meta property="og:image" content="https://facerate.ru/og.png" />
+<style>
+html{scroll-padding-top:24px}
+.lm-bar,.lm-hero{width:min(1120px,91%);margin:auto;display:flex;align-items:center;justify-content:space-between}
+.lm-bar{padding:21px 0;border-bottom:1px solid #c4a46b36}
+.lm-bar a{text-decoration:none}
+.lm-logo{font:22px Cinzel,Georgia,serif;letter-spacing:.1em;color:var(--gold-hi)}
+.lm-bar nav{display:flex;gap:clamp(14px,3vw,36px);font:14px Arial,sans-serif}
+.lm-bar nav a{color:var(--fg)}
+.lm-bar nav a:hover{color:var(--gold-hi)}
+.lm-hero{padding:48px 0;gap:4%;border-bottom:1px solid #c4a46b36}
+.lm-copy{max-width:570px;animation:rise .75s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+.lm-tag{display:flex;align-items:center;gap:14px;font:11px/1.5 Arial,sans-serif;text-transform:uppercase;letter-spacing:.23em;color:var(--gold)}
+.lm-tag:before{content:"";width:34px;height:1px;background:var(--gold)}
+h1{font-size:clamp(44px,6.6vw,86px);margin:24px 0 16px}
+h1 span{display:block;color:var(--gold-hi);font-size:.51em;letter-spacing:0;line-height:1.2;margin-top:8px}
+.lm-copy p,#lm-caption,.lm-fine,.lm-plans p,.lm-start p{font:16px/1.65 Arial,sans-serif;color:#c5c0b9;max-width:430px}
+.lm-go{display:inline-flex;align-items:center;justify-content:space-between;gap:42px;padding:0 27px;min-height:56px;background:linear-gradient(115deg,#c5a36b,#eed9ab,#c5a36b);background-size:190%;color:#19130b;text-decoration:none;text-transform:uppercase;font:600 13px Arial,sans-serif;letter-spacing:.1em;margin:15px 0 12px;transition:background-position .55s,transform .3s}
+.lm-go:hover{background-position:100%;transform:translateY(-2px)}
+.lm-go span{font-size:24px;font-weight:400}
+.lm-copy small{display:block;color:#b1a99e;font:13px/1.5 Arial,sans-serif}
+#lm-demo{width:44%;flex-shrink:0;text-align:center}
+#lm-demo .lm-tag{justify-content:center}
+#lm-demo .lm-tag:after{content:"";width:34px;height:1px;background:var(--gold)}
+.face3d{width:100%;height:clamp(310px,33vw,415px);margin:6px auto 10px;border:0;border-radius:0;background:radial-gradient(ellipse,#44331c66,transparent 71%)}
+.f3-hud{bottom:0;color:#b6ac99}
+.lm-switch{display:flex;border-block:1px solid #c4a46b44}
+.lm-switch button{cursor:pointer;flex:1;background:none;color:#bdb6ac;border:0;border-bottom:2px solid transparent;padding:13px 0;font:14px Arial,sans-serif}
+.lm-switch button[aria-pressed=true]{color:var(--gold-hi);border-color:var(--gold);background:linear-gradient(transparent,#c4a46b17)}
+#lm-caption{font-size:14px;min-height:4.95em;margin:14px auto 0;text-wrap:pretty}
+.lm-plans{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.lm-plans div{border-top:1px solid var(--gold);margin-top:14px}
+.lm-plans h3{color:var(--gold-hi);font-size:26px;margin-top:12px}
+.lm-fine,.lm-start p{max-width:none;font-size:15px}
+.lm-start details{padding:14px 0;border-bottom:1px solid #c4a46b44}
+.lm-start summary{font-size:21px;cursor:pointer;color:var(--hi)}
+.lm-start summary::marker{color:var(--gold)}
+#guide{margin-top:65px}
+#report h2,#guide h2{margin-top:12px}
+h2{line-height:1.2;font-size:clamp(30px,4vw,40px)}
+@media(max-width:800px){
+.lm-hero{display:block;padding:32px 0 22px}
+.lm-copy,#lm-demo{margin:auto;text-align:center;width:100%;max-width:480px}
+.lm-copy .lm-tag{justify-content:center}
+.lm-copy .lm-tag:before{display:none}
+.lm-copy p{margin:14px auto 0;font-size:15px}
+.lm-bar nav{font-size:13px}
+.lm-logo{font-size:17px}
+.lm-bar{padding:16px 0}
+h1{font-size:clamp(40px,11.8vw,63px);margin:12px auto}
+.lm-go{margin:19px auto 8px;min-height:49px}
+.lm-copy small{font-size:12px}
+#lm-demo{margin-top:34px}
+.face3d{height:clamp(265px,77vw,340px)}
+.lm-plans{grid-template-columns:1fr;gap:0}
+.lm-switch button{font-size:13px}
+}
+@media(prefers-reduced-motion:reduce){.lm-copy,.f3-st:before{animation:none}.lm-go{transition:none}}
+</style>
+<noscript><style>#lm-demo{display:none}.rv{opacity:1;transform:none}.timeline:before{transform:none}</style></noscript>
 </head>
 <body>
-<div class="wrap">
-  <a href="/" class="back">&larr; На главную</a>
-  <p class="eye">FaceRate &middot; гид для начинающих</p>
-  <h1>Луксмаксинг: что это такое</h1>
-  <p class="sub">Простыми словами: откуда тренд, что в нём работает, что опасно и с чего начать.</p>
-
-  <div class="face3d" id="face3d" aria-label="Объёмная 3D-сетка лица: 468 точек, луч сканирования и линии замеров">
-    <canvas></canvas>
-    <div class="f3-hud"><span class="num">468</span><span>точек сетки</span><span class="f3-st" id="f3st">сканирование</span></div>
+<header class="lm-bar">
+  <a href="/" class="lm-logo">FaceRate</a>
+  <nav aria-label="На странице"><a href="#report">Разбор</a><a href="#guide">Гид</a><a href="#faq">FAQ</a></nav>
+</header>
+<main>
+<section class="lm-hero">
+  <div class="lm-copy">
+    <div class="lm-tag">Ascend &amp; Forget</div>
+    <h1>Луксмаксинг <span>Оценка внешности по фото</span></h1>
+    <p>Узнай свой балл PSL и посмотри на 3D-сетке, как соотносятся черты лица. Для начала хватит одного фото анфас.</p>
+    <a class="lm-go" href="/#analyze">Начать анализ <span aria-hidden="true">→</span></a>
+    <small>Раз в неделю бесплатно через Telegram · 18+</small>
   </div>
-
+  <div id="lm-demo">
+    <div class="lm-tag">Демо · модель лица</div>
+    <div class="face3d" id="face3d">
+      <canvas aria-label="Объёмная сетка лица с выбранным замером"></canvas>
+      <div class="f3-hud"><span class="num">468</span> точек <span class="f3-st" id="f3st">сканирование</span></div>
+    </div>
+    <div class="lm-switch" role="group" aria-label="Выбери замер">
+      <button aria-pressed="true">Глаза</button><button aria-pressed="false">Скулы</button><button aria-pressed="false">Челюсть</button><button aria-pressed="false">Ось</button>
+    </div>
+    <p id="lm-caption" aria-live="polite">Линия соединяет внешние уголки глаз. Наклони голову, и на фото один уголок окажется выше другого.</p>
+  </div>
+</section>
+<div class="wrap">
+  <section id="report">
+    <div class="lm-tag">01 &nbsp; / &nbsp; FaceRate</div>
+    <h2>Что будет в твоём разборе</h2>
+    <p>На демомодели 468 точек. При анализе твоего снимка FaceRate определяет ещё 10 точек на радужках глаз. На получившейся сетке можно вращать лицо и изучать замеры.</p>
+    <div class="lm-plans">
+      <div><h3>Бесплатно</h3><p>Балл по <a href="psl-shkala.html">шкале PSL от 0 до 8</a>, твой тир, две категории и замеры на 3D-сетке. Доступно раз в неделю через Telegram.</p></div>
+      <div><h3>Полный отчёт</h3><p>Все восемь категорий, десять замеров и рекомендации. Стоимость увидишь перед оплатой.</p></div>
+    </div>
+    <p class="lm-fine">Балл зависит от снимка. Для сравнения прогресса используй одинаковое освещение, расстояние и положение камеры. <a href="kak-sfotografirovatsya.html">Как подготовить фото →</a></p>
+  </section>
+  <section class="lm-start">
+    <h2>Что хочешь изменить?</h2>
+    <details open><summary>Лучше получаться на фото</summary><p>Сделай два кадра у окна. Для первого держи телефон на вытянутой руке, для второго поставь его дальше и включи таймер. Обрежь фотографии до одинакового размера лица и сравни пропорции носа и скул.</p></details>
+    <details><summary>Подобрать стрижку</summary><p>Убери волосы со лба и сравни ширину лба, скул и челюсти. В <a href="tip-lica.html">гиде по форме лица</a> выбери ближайший вариант. Примерь две укладки с разным объёмом по бокам и сравни их при одном свете.</p></details>
+    <details><summary>Разобраться в своём балле</summary><p>Найди диапазон в <a href="tablica-luksmaksinga.html">таблице луксмаксинга</a>. Посмотри, какие категории повлияли на результат. Если на снимке голова повёрнута, сначала пересними анфас и только потом сравнивай симметрию.</p></details>
+  </section>
+  <section id="guide">
+    <div class="lm-tag">02 &nbsp; / &nbsp; Гид</div>
+    <h2>Что такое луксмаксинг</h2>
   <p class="lead rv"><b>Луксмаксинг</b> (от англ. <i>looksmaxxing</i> — «выжать максимум из внешности») — подход, при котором внешность раскладывают на измеримые черты и улучшают по ним: кожу, стрижку, вес, осанку, умение фотографироваться.</p>
   <p class="rv">Слово пришло с англоязычных форумов 2010-х, а в 2025–2026 годах стало массовым трендом в TikTok и Telegram, в том числе в России. У тренда две стороны. Полезная: человек начинает следить за кожей, стрижкой, весом, сном и тем, как выглядит на фото. Вредная: обещания «перестроить кости» самодельными методами и привычка оценивать себя одной цифрой.</p>
 
@@ -103,15 +198,18 @@
 
   <a href="/#analyze" class="cta rv">
     <div class="m">Узнать свой PSL и что улучшить первым →</div>
-    <div class="s">Бесплатный разбор лица по фото за минуту</div>
+    <div class="s">Раз в неделю бесплатно через Telegram · 18+</div>
   </a>
 
-  <h2 class="rv">Частые вопросы</h2>
+  </section>
+  <h2 id="faq" class="rv">Частые вопросы</h2>
   <div class="faq rv">
+    <details><summary>Как получить оценку внешности по фото?</summary><p>Нажми «Начать анализ», выбери снимок анфас и запусти разбор. Фото в профиль можно добавить по желанию. Для бесплатного результата понадобится Telegram.</p></details>
+    <details><summary>Почему на примере 468 точек, а в отчёте 478?</summary><p>В примере используется стандартная модель лица. При разборе фотографии добавляются по пять ориентиров на каждой радужке.</p></details>
     <details><summary>Луксмаксинг — это только для парней?</summary><p>Слово и тиры пришли с мужских форумов, но сам подход — уход, стрижка, вес, фото — работает для любого лица.</p></details>
     <details><summary>Можно ли изменить форму челюсти без операции?</summary><p>Кость — нет. Но снижение процента жира, осанка и правильный ракурс заметно меняют то, как линия челюсти читается на фото.</p></details>
     <details><summary>Работает ли мьюинг?</summary><p>Доказательств, что мьюинг меняет форму челюсти у взрослых, нет. Подробно — в разборе <a href="mewing.html">про мьюинг</a>.</p></details>
-    <details><summary>Какой балл PSL считается нормальным?</summary><p>4.0 — ровно середина: половина людей выше, половина ниже. Почти половина людей — MTN, 3.6–4.5. Все тиры — в <a href="tablica-luksmaksinga.html">таблице луксмаксинга</a>.</p></details>
+    <details><summary>Какой балл PSL считается нормальным?</summary><p>4,0 — середина шкалы. Универсального «нормального» балла нет. Все тиры — в <a href="tablica-luksmaksinga.html">таблице луксмаксинга</a>.</p></details>
   </div>
 
   <div class="src rv">Источники:
@@ -120,6 +218,7 @@
     <li>American Association of Orthodontists. Risks of Mewing, январь 2024 — <a href="https://aaoinfo.org/wp-content/uploads/2025/01/Risks-of-Mewing.pdf">aaoinfo.org</a></li>
   </ul></div>
 
+  <p><a class="lm-go" href="/#analyze">Начать анализ <span aria-hidden="true">→</span></a></p>
   <div class="related">
     <span>Смотри также:</span>
     <a href="tablica-luksmaksinga.html">Таблица луксмаксинга</a>
@@ -134,16 +233,36 @@
     <a href="glossary.html">Словарь луксмаксинга</a>
   </div>
 </div>
+</main>
 <script>
 // 3D-сетка лица: MediaPipe canonical_face_model (Apache-2.0, assets/demo-face.json — та же
 // усреднённая маска, что в примере разбора на главной; лицо не реального человека).
 (function () {
   var box = document.getElementById("face3d"); if (!box) return;
   var cv = box.querySelector("canvas"), g = cv.getContext("2d"), st = document.getElementById("f3st");
+  if (!g) { document.getElementById("lm-demo").hidden = true; return; }
   var still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
   var V = null, E = null, W = 0, H = 0, dpr = 1, t0 = 0, visible = true, drag = null, yawUser = 0, raf = 0;
   // Замеры: пары точек сетки и подписи (как в разборе на сайте).
   var M = [[33, 263, "линия глаз"], [234, 454, "скулы"], [172, 397, "челюсть"], [10, 152, "ось симметрии"]];
+  var demo = document.getElementById("lm-demo");
+  var caption = document.getElementById("lm-caption");
+  var notes = [
+    caption.textContent,
+    "Отрезок между скулами показывает ширину лица на этом уровне. Сравни его с шириной нижней челюсти.",
+    "Линия соединяет углы нижней челюсти. При повороте головы ближняя сторона выглядит шире.",
+    "Ось от лба до подбородка помогает сравнить левую и правую стороны. Для этого лучше смотреть прямо в камеру."
+  ];
+  var selected = 0, touched = false;
+  var buttons = demo.querySelectorAll("button");
+  buttons.forEach(function (button, index) {
+    button.addEventListener("click", function () {
+      selected = index; touched = true; yawUser = 0;
+      buttons.forEach(function (item) { item.setAttribute("aria-pressed", String(item === button)); });
+      caption.textContent = notes[index];
+      kick();
+    });
+  });
   function size() {
     var r = box.getBoundingClientRect(); dpr = Math.min(2, window.devicePixelRatio || 1);
     W = r.width; H = r.height; cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -151,28 +270,28 @@
   function frame(now) {
     raf = 0; if (!V) return;
     var t = (now - t0) / 1000;
-    var yaw = (still ? 0.35 : Math.sin(t * 0.45) * 0.55) + yawUser, pitch = -0.12;
+    var yaw = (still || touched ? 0 : Math.sin(t * 0.45) * 0.32) + yawUser, pitch = -0.12;
     var cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-    var sc = Math.min(W, H) / 21, D = 38;
+    var sc = Math.min(W, H) / 22.5, D = 38;
     var P = V.map(function (v) {
       var x = v[0] * cy + v[2] * sy, z = -v[0] * sy + v[2] * cy, y = v[1] - 0.4;
       var y2 = y * cp - z * sp, z2 = y * sp + z * cp, f = D / (D - z2);
       return [W / 2 + x * sc * f, H / 2 - y2 * sc * f, z2, v[1]];
     });
     g.clearRect(0, 0, W, H);
-    // Скан: луч проходит сверху вниз за 2.6 с, потом пауза; первый проход проявляет сетку.
-    var cyc = still ? 99 : t % 6.5, first = t < 2.6 || still, scanY = 8.6 - Math.min(cyc, 2.6) / 2.6 * 18.4;
-    var reveal = still ? -99 : (t < 2.6 ? scanY : -99);
+    // Скан: луч проходит сверху вниз за 2.6 с, затем пауза.
+    var cyc = still || touched ? 99 : t % 6.5, scanY = 8.6 - Math.min(cyc, 2.6) / 2.6 * 18.4;
+
     g.lineWidth = 0.7;
     for (var i = 0; i < E.length; i++) {
       var a = P[E[i][0]], b = P[E[i][1]];
-      if (a[3] < reveal && b[3] < reveal) continue;
+
       var zf = Math.max(0, Math.min(1, ((a[2] + b[2]) / 2 + 2.5) / 10));
       g.strokeStyle = "rgba(196,164,107," + (0.08 + zf * 0.32).toFixed(3) + ")";
       g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
     }
     for (var k = 0; k < P.length; k++) {
-      var p = P[k]; if (p[3] < reveal) continue;
+      var p = P[k];
       var near = cyc < 2.6 ? Math.max(0, 1 - Math.abs(p[3] - scanY) / 1.1) : 0;
       var zf2 = Math.max(0, Math.min(1, (p[2] + 2.5) / 10));
       g.fillStyle = near > 0 ? "rgba(255,240,200," + (0.5 + near * 0.5) + ")" : "rgba(232,212,160," + (0.25 + zf2 * 0.6).toFixed(3) + ")";
@@ -186,11 +305,12 @@
       g.fillStyle = "rgba(255,240,200,.75)"; g.fillRect(W * 0.12, sx - 0.5, W * 0.76, 1);
     }
     // Замеры проявляются после первого скана.
-    var mA = still ? 1 : Math.max(0, Math.min(1, (t - 2.6) / 0.8));
+    var mA = still || touched ? 1 : Math.max(0, Math.min(1, (t - 2.6) / 0.8));
     if (mA > 0) {
       g.font = "13px 'Cormorant Garamond', Georgia, serif"; g.textAlign = "center";
       M.forEach(function (m, n) {
-        var a = P[m[0]], b = P[m[1]], al = Math.max(0, Math.min(1, mA * 4 - n * 0.6));
+        if (n !== selected) return;
+        var a = P[m[0]], b = P[m[1]], al = mA;
         if (!al) return;
         g.strokeStyle = "rgba(255,240,200," + (0.8 * al) + ")"; g.lineWidth = 1.2; g.setLineDash(n === 3 ? [4, 5] : []);
         g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.setLineDash([]);
@@ -199,17 +319,17 @@
         g.lineWidth = 4; g.strokeStyle = "rgba(10,10,10," + (0.85 * al) + ")"; g.strokeText(m[2], lx, ly);
         g.fillStyle = "rgba(240,236,230," + (0.85 * al) + ")"; g.fillText(m[2], lx, ly);
       });
-      if (st && first === false && st.textContent !== "готово") st.textContent = "готово";
+      if (st) { st.textContent = "Вращай лицо"; st = null; }
     }
-    if (visible && !still) raf = requestAnimationFrame(frame);
+    if (visible && !still && !touched) raf = requestAnimationFrame(frame);
   }
   function kick() { if (!raf) raf = requestAnimationFrame(frame); }
   fetch("assets/demo-face.json").then(function (r) { return r.json(); }).then(function (d) {
     V = d.v; E = d.e; size(); t0 = performance.now(); kick();
     if ("IntersectionObserver" in window) new IntersectionObserver(function (es) { visible = es[0].isIntersecting; if (visible) kick(); }).observe(box);
-  }).catch(function () { box.hidden = true; });
+  }).catch(function () { demo.hidden = true; });
   window.addEventListener("resize", function () { size(); kick(); });
-  box.addEventListener("pointerdown", function (e) { drag = { x: e.clientX, y0: yawUser }; box.setPointerCapture(e.pointerId); });
+  box.addEventListener("pointerdown", function (e) { touched = true; drag = { x: e.clientX, y0: yawUser }; box.setPointerCapture(e.pointerId); });
   box.addEventListener("pointermove", function (e) { if (drag) { yawUser = drag.y0 + (e.clientX - drag.x) / 120; kick(); } });
   box.addEventListener("pointerup", function () { drag = null; });
   box.addEventListener("pointercancel", function () { drag = null; });
