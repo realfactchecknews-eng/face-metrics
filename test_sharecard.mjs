@@ -17,6 +17,8 @@ assert.match(app, /document\.fonts\.load\(f, "[^"]*[А-Яа-я][^"]*"\)/, 'шр�
 
 // 3. Цифры — Cinzel: у Georgia/Cormorant «4» уходит под строку, балл выглядел кривым.
 assert.match(card, /g\.font = "400 112px " \+ CARD_NUM/, 'балл набран шрифтом с ровными цифрами');
-assert.match(readFileSync('index.html', 'utf8'), /family=Cinzel/, 'Cinzel подключён на странице');
+assert.match(readFileSync('index.html', 'utf8'), /rel="stylesheet" href="assets\/fonts\.css/, 'локальная таблица шрифтов подключена');
+assert.match(readFileSync('assets/fonts.css', 'utf8'), /font-family: 'Cinzel';[^}]+cinzel-latin-400\.woff2/, 'Cinzel подключён на странице');
+assert.equal(readFileSync('assets/fonts/cinzel-latin-400.woff2').subarray(0,4).toString(), 'wOF2');
 
 console.log('карточка: все проверки пройдены');

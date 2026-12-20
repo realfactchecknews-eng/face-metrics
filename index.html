@@ -15,7 +15,7 @@
 ]}
 </script>
 <noscript><style>
-#introOverlay, #beginBtn, #langBtn, #muteBtn, #landBottom, #landDemo, .land-fact-block {display:none!important}
+#bootNotice, #introOverlay, #beginBtn, #langBtn, #muteBtn, #landBottom, #landDemo, .land-fact-block {display:none!important}
 #landingSection {visibility:visible!important;opacity:1!important}
 </style></noscript>
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
@@ -35,8 +35,13 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="zen-verification" content="3OaMGH9M7VytOCY5pM7t4hjis97AQTIbLQ6TFWSDpoaOyhz5oCIbioCrn5yrwP9d" />
 
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400&family=Cormorant+Garamond:wght@300;400;500&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="style.css?v=74" />
+<link rel="stylesheet" href="style.css?v=75" />
+<link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/cormorantgaramond-latin-300.woff2" />
+<link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/cormorantgaramond-cyrillic-300.woff2" />
+<link rel="stylesheet" href="assets/fonts.css?v=1" />
+<link rel="preload" as="image" href="assets/pill3d/pill.webp?v=3" />
+<script src="visit.js?v=1" defer></script>
+<link rel="preload" as="script" href="app.js?v=211" />
 
 <!-- Yandex.Metrika counter -->
 <script type="text/javascript">
@@ -98,7 +103,7 @@
     <!-- Black pill -->
     <div class="bp-scene ls-a" id="bpScene" style="--d:0.38s">
       <div class="bp-pill-wrap" id="bpPillWrap">
-        <img class="menu-pill-3d" id="bpPill3d" src="assets/pill3d/pill.webp?v=3"
+        <img class="menu-pill-3d" id="bpPill3d" fetchpriority="high" src="assets/pill3d/pill.webp?v=3"
           width="600" height="250" alt="" aria-hidden="true" decoding="async" />
       </div>
       <div class="bp-pill-shd"></div>
@@ -114,6 +119,7 @@
     </button>
 
     <button type="button" id="landDemo" aria-haspopup="dialog" aria-controls="sampleDialog" data-en="View sample report">Посмотреть пример разбора</button>
+    <p id="bootNotice" role="status">Анализатор загружается…</p>
     <noscript>Для загрузки фотографии включи JavaScript. Статьи и ответы на вопросы доступны ниже.</noscript>
     </div>
     <section class="fr-guide" lang="ru" aria-label="Об анализе">
@@ -740,10 +746,24 @@
      Модель assets/pill3d/scene.gltf — "Pill (Capsule)" by jaromir.ternavskiy,
      CC-BY-4.0, оставлена как исходник для пересъёмки:
      https://sketchfab.com/3d-models/pill-capsule-93518f94ebd540c3b9da45ab67cf5590 -->
-<script src="visit.js?v=1"></script>
-<script src="app.js?v=209"></script>
-<script src="sharevideo.js?v=6"></script>
-<script src="pro.js?v=4" defer></script>
+<script>
+  // Independent of the application bundle, including a stalled or empty response.
+  function showBootRetry() {
+    var notice = document.getElementById("bootNotice");
+    if (!notice || document.documentElement.classList.contains("app-ready")) return;
+    notice.textContent = "Анализатор не загрузился. ";
+    var retry = document.createElement("a");
+    retry.href = location.href;
+    retry.textContent = "Повторить";
+    retry.onclick = function (event) { event.preventDefault(); location.reload(); };
+    notice.appendChild(retry);
+  }
+  window.setTimeout(showBootRetry, 10000);
+  window.addEventListener("load", showBootRetry, { once: true });
+</script>
+<script src="app.js?v=211" defer onerror="showBootRetry()"></script>
+<script src="sharevideo.js?v=6" defer fetchpriority="low"></script>
+<script src="pro.js?v=4" defer fetchpriority="low"></script>
 
 <!-- ═══════════════════════════════════════════════════════════════
      Ведение. Лежит здесь скрытым, а при открытии из меню переезжает

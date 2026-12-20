@@ -646,25 +646,34 @@ function runIntro() {
     if (overlay) overlay.remove();
     if (skipToAnalysis) afterJump(); else startLanding();
   }
-  if (!overlay || reduced || skipToAnalysis) {
+  if (!overlay || reduced || skipToAnalysis || getComputedStyle(overlay).visibility === "hidden") {
     finishIntro();
   } else {
     function fadeIntro() {
       if (!overlay.isConnected || overlay.classList.contains("intro-exit")) return;
+      // Do not restart the fade if the visitor taps during CSS dismissal.
+      if (parseFloat(getComputedStyle(overlay).opacity) < 1) return;
       overlay.classList.add("intro-exit");
       function finishOnce() { if (overlay.isConnected) finishIntro(); }
       overlay.addEventListener("transitionend", finishOnce, { once: true });
       setTimeout(finishOnce, 1100);
     }
     overlay.addEventListener("click", fadeIntro, { once: true });
-    setTimeout(fadeIntro, FM_FAST_LOAD ? 300 : 850);
+    overlay.addEventListener("animationend", function (event) {
+      if (event.target === overlay && event.animationName === "introDismiss" && overlay.isConnected) finishIntro();
+    });
+    // Retain the accelerated return visit, and a fallback for disabled CSS animations.
+    setTimeout(fadeIntro, FM_FAST_LOAD ? 300 : 1900);
   }
   // Вход мог завершиться, пока вкладка была выгружена: аккаунт уже сохранён, фото ждёт.
   // Иначе фото поднимет onLoginSuccess, когда допишется опрос входа.
   function afterJump() { jumpToAnalysis(); if (getAccount()) resumeSavedAnalysis(); }
 }
 
-window.addEventListener("DOMContentLoaded", function() {
+// Deferred app.js has a complete DOM. Start a fresh landing as soon as its
+// own script has finished, even when sharevideo.js or pro.js is still pending.
+// Keep the original initialization order for deep links, restored sessions and the lab.
+function bootLanding() {
   // Источник — visit.js (общий со статьями). Не загрузился — шаг всё равно считаем, код уйдёт в other.
   fmStep("visit", window.fmVisitSource ? fmVisitSource(TG_MINI ? TG_MINI.start || "" : null) : "");
   apiProbe();
@@ -678,7 +687,17 @@ window.addEventListener("DOMContentLoaded", function() {
   // Вариант «балл без входа»: обещание на экране загрузки — без Telegram (data-i18n, чтобы смена языка не вернула старое).
   if (freeGuestOn()) { var dl = document.querySelector('[data-i18n="demoL1"]'); if (dl) { dl.setAttribute("data-i18n", "demoL1g"); dl.textContent = t("demoL1g"); } }
   try { initDemo(); } catch (e) { console.error(e); }
-});
+  document.documentElement.classList.add("app-ready");
+}
+window.addEventListener("DOMContentLoaded", bootLanding, { once: true });
+if (document.currentScript && document.currentScript.defer &&
+    !location.search && !location.hash) {
+  document.currentScript.addEventListener("load", function () {
+    if (getAccount() || readResumePhotos()) return;
+    window.removeEventListener("DOMContentLoaded", bootLanding);
+    bootLanding();
+  }, { once: true });
+}
 
 // Лендинг → полноэкранное меню.
 function enterMenu() {
