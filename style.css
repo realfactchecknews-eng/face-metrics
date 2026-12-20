@@ -3415,6 +3415,15 @@ html.ds-lock,html.ds-lock body{overflow:hidden}
   transform:rotate(45deg); opacity:.7; pointer-events:none;
 }
 @media(max-height:650px) { .fr-hero::after { display:none } }
+/* Mobile: overlap heading motion with the intro, preserving each keyframe. */
+@media (max-width: 768px) {
+  #introOverlay { transition-duration: .52s; transition-delay: .15s }
+  #introOverlay:not(.intro-exit) { animation-duration: .52s; animation-delay: .78s }
+  .iw, .ia { animation-duration: .6s; animation-delay: calc(var(--delay) * .75) }
+  .intro-line { animation-duration: .9s; animation-delay: .45s }
+  .fr-title { animation-delay: 0s }
+  #langBtn { transition-duration: .32s, .15s, .15s }
+}
 @media(prefers-reduced-motion:reduce) {
   #landingSection *, #introOverlay * { animation-duration:.01ms!important; animation-delay:0s!important }
 }

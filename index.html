@@ -35,13 +35,13 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="zen-verification" content="3OaMGH9M7VytOCY5pM7t4hjis97AQTIbLQ6TFWSDpoaOyhz5oCIbioCrn5yrwP9d" />
 
-<link rel="stylesheet" href="style.css?v=75" />
+<link rel="stylesheet" href="style.css?v=76" />
 <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/cormorantgaramond-latin-300.woff2" />
 <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/cormorantgaramond-cyrillic-300.woff2" />
 <link rel="stylesheet" href="assets/fonts.css?v=1" />
-<link rel="preload" as="image" href="assets/pill3d/pill.webp?v=3" />
+<link rel="preload" as="image" media="(min-width: 769px)" href="assets/pill3d/pill.webp?v=3" />
 <script src="visit.js?v=1" defer></script>
-<link rel="preload" as="script" href="app.js?v=211" />
+<link rel="preload" as="script" media="(min-width: 769px)" href="app.js?v=211" />
 
 <!-- Yandex.Metrika counter -->
 <script type="text/javascript">
@@ -67,7 +67,7 @@
 </dialog>
 
 <!-- INTRO OVERLAY -->
-<div id="introOverlay">
+<div id="introOverlay" aria-hidden="true">
   <div class="intro-corners">
     <span class="ic ic-tl"></span><span class="ic ic-tr"></span>
     <span class="ic ic-bl"></span><span class="ic ic-br"></span>
@@ -103,8 +103,11 @@
     <!-- Black pill -->
     <div class="bp-scene ls-a" id="bpScene" style="--d:0.38s">
       <div class="bp-pill-wrap" id="bpPillWrap">
-        <img class="menu-pill-3d" id="bpPill3d" fetchpriority="high" src="assets/pill3d/pill.webp?v=3"
-          width="600" height="250" alt="" aria-hidden="true" decoding="async" />
+        <picture>
+          <source media="(max-width: 768px) and (scripting: enabled)" srcset="assets/pill3d/first.webp" />
+          <img class="menu-pill-3d" id="bpPill3d" fetchpriority="high" src="assets/pill3d/pill.webp?v=3"
+            width="600" height="250" alt="" aria-hidden="true" decoding="async" />
+        </picture>
       </div>
       <div class="bp-pill-shd"></div>
       <p class="bp-legend" id="bpLegend">FACERATE · PSL 0–8</p>
@@ -159,13 +162,38 @@
   </div>
 </div>
 
+<script>
+  // On mobile, show frame one while the heading loads. The original animation
+  // takes over as the intro fades. Without scripting, picture uses the full WebP.
+  (function () {
+    var pill = document.getElementById("bpPill3d");
+    var poster = pill.previousElementSibling;
+    if (!window.matchMedia(poster.media).matches) { poster.remove(); return; }
+    var intro = document.getElementById("introOverlay");
+    var loading = false;
+    function rotate() {
+      if (loading || !pill.isConnected) return;
+      loading = true;
+      var animation = new Image();
+      animation.onload = function () { poster.remove(); };
+      animation.src = pill.src;
+    }
+    intro.addEventListener("animationstart", function (event) {
+      if (event.animationName === "introDismiss") rotate();
+    });
+    intro.addEventListener("click", rotate, { once: true });
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) rotate();
+    setTimeout(rotate, 1200);
+  })();
+</script>
+
 <!-- FULL-SCREEN MENU HUB (после «Начать анализ») -->
 <div id="menuScreen" class="menu-screen hidden">
   <div class="menu-bg-pills" id="menuBgPills" aria-hidden="true"></div>
   <div class="menu-inner">
     <div class="menu-pill-stage" id="menuPillStage">
       <div class="menu-pill-wrap" id="menuPillWrap">
-        <img class="menu-pill-3d" src="assets/pill3d/pill.webp?v=3"
+        <img class="menu-pill-3d" loading="lazy" src="assets/pill3d/pill.webp?v=3"
           width="600" height="250" alt="" aria-hidden="true" decoding="async" />
       </div>
       <div class="menu-pill-shadow"></div>
