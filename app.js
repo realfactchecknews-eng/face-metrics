@@ -985,6 +985,8 @@ resetBtn.addEventListener("click", function() {
 // Полностью обнуляет блок результатов, чтобы при анализе нового фото
 // не оставалось старого PSL-балла, категорий и заполненного кольца.
 function clearReport() {
+  document.getElementById("frProDetails")?.remove();
+  window.FRCheckout?.clear();
   var aiReport = document.getElementById("aiReport");
   var aiError  = document.getElementById("aiError");
   var aiRecs   = document.getElementById("aiRecs");
@@ -2488,7 +2490,9 @@ async function callAI(metrics, shapeInfo) {
     }
     stopAIHUD();
     if (data.offerEndsAt) _fmOffer = { until: data.offerEndsAt, pct: data.offerPct || 0 };
+    _upgradeReportId = data.upgradeId || null;
     renderAIReport(reportText, false, !!data.teaser);
+    window.FRCheckout?.open(_upgradeReportId);
     aiReport.classList.remove("hidden");
     fmStep("result");
     // Pro строится поверх нейтрального текста (не дерзкого): числа те же, а проза ровнее.
@@ -3171,6 +3175,7 @@ function offerPrice(amount, pct, method) {
   return (method === "rub" || method === "sbp") ? Math.max(50, v) : v; // как LAVA_MIN_RUB в воркере
 }
 function showTeaserUpsell() {
+  if(_lastAccountStatus?.checkoutV2 && window.FRCheckout)return FRCheckout.teaser(_lastAccountStatus);
   var box = document.getElementById("teaserUpsell");
   if (!box) return;
   var offer = _fmOffer && offerMsLeft(_fmOffer.until) > 0 && _fmOffer.pct ? _fmOffer : null;
@@ -3195,13 +3200,15 @@ function showTeaserUpsell() {
   if (tzBarOn()) showTzBar(offer);
 }
 
-function openTeaserPaywall() {
+function openTeaserPaywall(direct) {
   var acc = getAccount(); if (!acc) return;
   fetch(WORKER_URL + "/me", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: acc.token }),
   }).then(function(r){ return r.json(); }).then(function(st){
-    if (!st.error) showPaywall("pay", st, "teaser");
+    if (st.error) return;
+    if (st.checkoutV2 && direct===true) showPaywall("pay", st, "teaser", true);
+    else showPaywall("pay", st, "teaser");
   }).catch(function(){});
 }
 
@@ -3336,10 +3343,11 @@ function playPing() {
 // Отчёт нынешнего формата узнаётся по десяти оценкам методики: по ним считается балл.
 function isCurrentReport(text) { return pillarsFromText(text) !== null; }
 
+var _upgradeReportId = null;
 function saveLastResult(overall, reportText, teaser) {
   try {
     // scale: 8 — результат уже по PSL 0-8. У старых записей поля нет, они были из 10.
-    var entry = { score: overall, scale: PSL_MAX, date: Date.now(), report: reportText || "", teaser: !!teaser };
+    var entry = { upgradeId: _upgradeReportId, score: overall, scale: PSL_MAX, date: Date.now(), report: reportText || "", teaser: !!teaser };
     localStorage.setItem("fm-last", JSON.stringify(entry));
     localStorage.setItem("fm-view", "analysis");
     var hist = JSON.parse(localStorage.getItem("fm-history") || "[]");
@@ -3386,6 +3394,7 @@ function saveLastResult(overall, reportText, teaser) {
   var aiReport = document.getElementById("aiReport");
   if (aiReport) aiReport.classList.remove("hidden");
   renderAIReport(last.report, true, !!last.teaser);
+  if(last.upgradeId)window.FRCheckout?.open(last.upgradeId);
   var sb = document.getElementById("shareBtn");
   if (sb) sb.classList.remove("hidden");
   var tb = document.getElementById("tgCardBtn");
@@ -4189,6 +4198,7 @@ function renderAccount(status) {
     return;
   }
   _lastAccountStatus = status;
+  if(status.checkoutV2)window.FRCheckout?.enable();
   document.getElementById("accountBar").classList.remove("acc-quiet");
   out.classList.add("hidden"); inn.classList.remove("hidden");
   var av = document.getElementById("accAvatar");
@@ -4868,6 +4878,20 @@ function proAfterReport() {
   Promise.all([fetchStatus(true), proSource()]).then(function (got) {
     var st = got[0], src = got[1];
     if (st.error || rep !== _lastReport || !st.packs || !st.packs.pro) return;
+    if(st.checkoutV2 && window.FRCheckout && !st.proLeft){
+      const detail=document.createElement("details");
+      detail.id="frProDetails";
+      const head=document.createElement("summary");
+      head.textContent=lang()==="ru"?"Подробнее о Pro":"Explore Pro";
+      detail.append(head);
+      const buy=document.createElement("button");buy.className="fr-btn alt";
+      const price=offerPrice(st.methods.some(m=>m!=="stars")?st.packs.pro.lavaRub:st.packs.pro.stars,st.proPct,"stars");
+      buy.textContent=t("proTitle")+" · "+price+(st.methods.some(m=>m!=="stars")?" ₽":" ★");
+      buy.onclick=()=>openProPay();detail.append(buy);
+      document.getElementById("frProDetails")?.remove();
+      document.getElementById("aiRecs").after(detail);
+      return;
+    }
     var ru = lang() === "ru", p = st.packs.pro, ms = st.methods || [];
     var m = ms.indexOf("rub") >= 0 || ms.indexOf("sbp") >= 0 ? "rub" : "stars", u = m === "stars" ? "⭐" : "₽";
     var raw = m === "stars" ? p.stars : (p.lavaRub || p.rub), now = offerPrice(raw, st.proPct || 0, m), has = st.proLeft > 0;
@@ -4958,7 +4982,7 @@ function renderGateGeo() {
 
 var _pwSubSeen = false; // видел гейт подписки — значит подписка после него считается шагом sub_ok
 var _pwAllPacks = false;
-function showPaywall(state, st, mode) {
+function showPaywall(state, st, mode, direct) {
   if (state === "sub") _pwSubSeen = true;
   _pwMode = state === "pay" ? (mode || null) : null;
   // Сбой украшения не должен закрывать путь к входу и оплате.
@@ -5058,10 +5082,18 @@ function showPaywall(state, st, mode) {
     // Валюта витрины: рубли, если есть рублёвый способ, иначе звёзды.
     var shown = avail.filter(function (m) { return m !== "stars"; })[0] || avail[0] || "stars";
     // Шаг 2: способ оплаты для выбранного тарифа, у каждого — его точная цена.
+    const checkoutUI=st?.checkoutV2 && window.FRCheckout;
+    function sitePlans(teaser){
+      checkoutUI.plans({st,actions,title,sub,home,shown,avail,price:payPrice,teaser,
+        choose:function(id){picked();if(id==="pro")fmStep("pro_pick");showMethods(id)},
+        balance:function(){hidePaywall();runAfterGate()},guest:startTgLogin,paid:paidBtn});
+    }
     function showMethods(id) {
       var p = packs[id]; if (!p) return;
       // Выбрали Pro — после оплаты ждём pro-кредит (pwRecheck) и собираем Pro. Передумали — обычный путь.
       setProWanted(id === "pro");
+      if(checkoutUI)return checkoutUI.methods({actions,title,sub,id,st,avail,price:payPrice,buy:buyPack,
+        back:home===renderPro?null:home,paid:home===renderPro?()=>{}:paidBtn});
       if (avail.length === 1) { buyPack(id, null, avail[0], payPrice(id, p, avail[0])); return; }
       actions.innerHTML = "";
       title.textContent = (home === renderTeaser && { p1: t("tzOpen"), p5: t("tzFive") }[id]) || (id === "pro" ? t("proTitle") : packNames[id]) || t("pwPickPack");
@@ -5107,11 +5139,12 @@ function showPaywall(state, st, mode) {
       btn(packNames[id] + " — " + was + " " + price + per + top, "pw-btn pw-btn-main", function(){ picked(); showMethods(id); });
     }
     function paidBtn() {
-      btn(t("pwPaid"), "pw-btn pw-btn-ghost pw-paid", function(b){
+      btn(t("pwPaid"), checkoutUI?"fr-btn link pw-paid":"pw-btn pw-btn-ghost pw-paid", function(b){
         b.textContent = t("pwChecking"); pwRecheck();
       });
     }
     function renderList() {
+      if(checkoutUI)return sitePlans(false);
       actions.innerHTML = "";
       // С экрана разбора сюда приходят не за «бесплатный кончился» — без этого заголовка и «возвращайся через неделю».
       var fromTz = _pwMode === "teaser";
@@ -5136,6 +5169,7 @@ function showPaywall(state, st, mode) {
     // а видел «Бесплатный анализ использован», шесть пакетов и «возвращайся через неделю».
     // Здесь одна главная кнопка на этот разбор, пятёрка рядом для сравнения, остальное — по ссылке.
     function renderTeaser() {
+      if(checkoutUI)return sitePlans(true);
       actions.innerHTML = "";
       title.textContent = t("tzTitle");
       sub.innerHTML = "";
@@ -5174,7 +5208,8 @@ function showPaywall(state, st, mode) {
     // Доплата до Pro с конца оплаченного разбора: сразу способы оплаты, без списка тарифов.
     function renderPro() { showMethods("pro"); paidBtn(); }
     var home = _pwMode === "teaser" ? renderTeaser : _pwMode === "pro" ? renderPro : renderList;
-    home();
+    if(checkoutUI&&direct&&_pwMode==="teaser"&&!st.credits&&!(st.unlimUntil>Date.now())){picked();showMethods("p1")}
+    else home();
   }
 
   pw.classList.remove("hidden");

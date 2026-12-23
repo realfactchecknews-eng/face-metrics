@@ -178,6 +178,7 @@ export default {
       if (path === '/admin-face')       return await adminFace(request, env);
       if (path === '/auth-webapp')      return await authWebApp(request, env);
       if (path === '/giveaway')         return await giveawayApi(request, env);
+      if (path === '/upgrade5') return await upgradeRoute(request, env);
       if (path === '/buy')        return await buy(request, env);
       if (path === '/sendcard')   return await sendCard(request, env);
       if (path === '/feedback')   return await submitFeedback(request, env);
@@ -337,6 +338,8 @@ async function chargeQuota(env, q) {
     // назад. Если за это время пришла оплата, запись старого значения стёрла бы начисление.
     // ponytail: KV не атомарен — окно сужено до миллисекунд, а не закрыто; закрывает D1/Durable Object.
     const fresh = parseInt(await env.RATE_LIMIT.get(`credits:${tgid}`) || '0', 10);
+    const fromUpgrade = Math.max(0,cost-fresh);
+    if(env.CHECKOUT_DB && fromUpgrade)await upSpend(env,tgid,fromUpgrade);
     creditsLeft = Math.max(0, fresh - cost);
     // Кешбэк лояльности: каждые CASHBACK_EVERY потраченных ПЛАТНЫХ кредита (накопительно,
     // без привязки к дням) — +1 анализ сверху. Считаем от общего числа потраченных кредитов
@@ -368,6 +371,10 @@ async function chargeQuota(env, q) {
       await env.RATE_LIMIT.put(cbgKey, String(cbg + bonus));
     }
     await env.RATE_LIMIT.put(`credits:${tgid}`, String(creditsLeft));
+    if(env.CHECKOUT_DB){
+      creditsLeft+=await upBalance(env,tgid);
+      q.upgradeId=await upConsume(env,q,fresh).catch(()=>undefined);
+    }
   } else if (mode === 'unlim') {
     // Счётчик анализов за текущую сессию безлимита (только для статистики, не влияет на лимиты).
     const unlimUseKey = `unlimUse:${tgid}:${unlimUntil}`;
@@ -419,7 +426,8 @@ async function analyze(request, env) {
   const subscribed = await isSubscribed(env, tgid);
   const freeKey = `qw:${tgid}:${weekBucket()}`;
   const freeUsed = parseInt(await env.RATE_LIMIT.get(freeKey) || '0', 10);
-  const credits = parseInt(await env.RATE_LIMIT.get(`credits:${tgid}`) || '0', 10);
+  const regularCredits = parseInt(await env.RATE_LIMIT.get(`credits:${tgid}`) || '0', 10);
+  const credits = regularCredits + (env.CHECKOUT_DB && !body.measure ? await upBalance(env,tgid) : 0);
   const buyer = await isBuyer(env, tgid);
 
   // ── ВЕДЕНИЕ: режим замера. Идёт мимо квоты и кредитов, лимит отдельный. ──
@@ -554,7 +562,7 @@ async function analyze(request, env) {
       return json({
         text: hit, mode: 'cached', cached: true, teaser: isTeaser,
         offerEndsAt: isTeaser ? await startResultOffer(env, tgid, body.priceVersion) : 0, offerPct: RESULT_OFFER_PCT,
-        creditsLeft: paid.creditsLeft, freeLeft: Math.max(0, paid.freeLeft),
+        upgradeId:q.upgradeId, creditsLeft: paid.creditsLeft, freeLeft: Math.max(0, paid.freeLeft),
         subscribed, cashback: paid.cashback,
       });
     }
@@ -825,7 +833,7 @@ async function analyze(request, env) {
 
   const rates = ratesP ? await ratesP : null;
   const offerEndsAt = isTeaser ? await startResultOffer(env, tgid, body.priceVersion) : 0;
-  return json({ text, mode, teaser: isTeaser, creditsLeft, freeLeft, subscribed, cashback, rates, offerEndsAt, offerPct: RESULT_OFFER_PCT });
+  return json({ text, mode, upgradeId:q.upgradeId, teaser: isTeaser, creditsLeft, freeLeft, subscribed, cashback, rates, offerEndsAt, offerPct: RESULT_OFFER_PCT });
 }
 
 // Оценка каждого лица дуэли отдельно: один запрос — одна фотография. Ошибка одного
@@ -1022,6 +1030,7 @@ async function mergeGuest(env, guestToken, tgid) {
   if (!g || !isGuestId(g.id) || isGuestId(tgid)) return;
   const gid = g.id, K = env.RATE_LIMIT;
   await K.put(`gmerged:${gid}`, String(tgid), { expirationTtl: 60 * 60 * 24 * 30 });
+  if(env.CHECKOUT_DB)await upSQL(env,'UPDATE fr_upgrade SET owner=? WHERE owner=?',String(tgid),String(gid)).run();
   const gc = parseInt(await K.get(`credits:${gid}`) || '0', 10);
   if (gc > 0) {
     const cur = parseInt(await K.get(`credits:${tgid}`) || '0', 10);
@@ -1053,12 +1062,12 @@ async function statusFor(env, user, token, fresh) {
   const hold = await isHolder(env, user.id);
   const dayUsed = parseInt(await env.RATE_LIMIT.get(`qd:${user.id}:${new Date().toISOString().slice(0, 10)}`) || '0', 10);
   return {
-    token, user, subscribed, freeLeft,
+    token, user, subscribed, freeLeft, checkoutV2:!!env.CHECKOUT_DB && checkoutV2(env),
     // Куплен ли гайд — сайту нужно, чтобы не предлагать купить то, что уже есть.
     guide: (await env.RATE_LIMIT.get(`guide:${user.id}`)) === '1',
     wallet: hold.address, faceBalance: hold.balance, holder: hold.holder, holderMin: FACE_HOLDER_MIN,
     holderFreeLeft: hold.holder ? Math.max(0, HOLDER_FREE_PER_DAY - dayUsed) : 0,
-    credits, channel: CHANNEL, packs: PACKS, methods: isGuestId(user.id) ? guestMethods(env) : enabledMethods(env),
+    credits:credits+(env.CHECKOUT_DB?await upBalance(env,user.id):0), channel: CHANNEL, packs: PACKS, methods: isGuestId(user.id) ? guestMethods(env) : enabledMethods(env),
     guest: isGuestId(user.id),
     saleEndsAt: Date.now() < SALE_ENDS_AT ? SALE_ENDS_AT : 0,
     unlimUntil: unlimUntil > Date.now() ? unlimUntil : 0,
@@ -1543,10 +1552,10 @@ async function buy(request, env) {
   await env.RATE_LIMIT.put(`buysrc:${sess.id}`, /^(mini(:ads_\w{1,20})?|site(:d[01])?(:g[01])?(:f[01])?)$/.test(body.src || '') ? body.src : 'site', { expirationTtl: 6 * 3600 });
 
   const discPct = await buyerDiscountPct(env, sess.id, body.pack);
-  if (body.pack === 'p1' || body.pack === 'p5') {
+  if (body.pack === 'p1' || body.pack === 'p5' || (env.CHECKOUT_DB && checkoutV2(env) && body.expectedAmount != null)) {
     const amount = invoiceAmount(pack, method, discPct);
     if ((body.expectedAmount != null && body.expectedAmount !== amount) ||
-        (body.expectedAmount == null && env.PRICE_TEST_V1 === 'on' && body.pack === 'p1' &&
+        (body.expectedAmount == null && body.pack === 'p1' &&
          (await env.RATE_LIMIT.get(`resoffer:${sess.id}`) || '').endsWith(':B'))) {
       return json({ error: 'price_changed' });
     }
@@ -1736,7 +1745,7 @@ async function lavaOfferIsDynamic(env, offerId) {
 // sbp:true → провайдер PAY2ME/способ SBP (прямой QR-код СБП, найдено в их openapi-спеке
 // gate.lava.top/docs/documentation.yaml — не описано в обычной документации).
 // Без этого флага — провайдер по умолчанию SMART_GLOCAL (карта Visa/MC/МИР).
-async function createLavaInvoice(env, tgid, packId, L, discPct = 0, sbp = false) {
+async function createLavaInvoice(env, tgid, packId, L, discPct = 0, sbp = false, upgrade = null) {
   const offerId = lavaOfferIds(env)[packId];
   if (!offerId) return { ok: false, error: 'оффер для этого тарифа не настроен в Lava.top' };
   const pack = PACKS[packId];
@@ -1745,7 +1754,7 @@ async function createLavaInvoice(env, tgid, packId, L, discPct = 0, sbp = false)
     return { ok: false, error: 'Не удалось подтвердить цену Lava. Повторите позже.' };
   }
   const body = {
-    email: `tg${tgid}@facerate.ru`,
+    email: upgrade ? `up${upgrade.id}@facerate.ru` : `tg${tgid}@facerate.ru`,
     offerId,
     currency: 'RUB',
     periodicity: 'ONE_TIME',
@@ -1754,14 +1763,15 @@ async function createLavaInvoice(env, tgid, packId, L, discPct = 0, sbp = false)
   if (sbp) { body.paymentProvider = 'PAY2ME'; body.paymentMethod = 'SBP'; }
   // Цену задаём сами (pack.lavaRub) — так она всегда совпадает с тем, что показано
   // на сайте/в боте. LAVA_MIN_RUB — их минималка по цене инвойса, ниже нельзя.
-  if (dynamic) body.amount = invoiceAmount(pack, sbp ? 'sbp' : 'rub', discPct);
+  if (dynamic) body.amount = upgrade ? upgrade.amount : invoiceAmount(pack, sbp ? 'sbp' : 'rub', discPct);
   const r = await fetch('https://gate.lava.top/api/v3/invoice', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Api-Key': env.LAVA_API_KEY },
     body: JSON.stringify(body),
   }).then(x => x.json()).catch(e => ({ error: e.message }));
   if (!r.paymentUrl) return { ok: false, error: r.error?.message || r.message || JSON.stringify(r).slice(0, 200) };
-  return { ok: true, link: r.paymentUrl };
+  if(upgrade&&!r.id&&!r.contractId)return {ok:false};
+  return { ok: true, link: r.paymentUrl, ...(upgrade?{contract:String(r.id||r.contractId)}:{}) };
 }
 
 // Вебхук Lava.top: аутентификация Basic (логин/пароль задаются при настройке вебхука в их кабинете),
@@ -1811,6 +1821,12 @@ async function lavaPoll(env) {
 }
 
 async function lavaCredit(env, upd) {
+  const up=/^up([a-f0-9-]{36})@facerate\.ru$/i.exec(upd.buyer?.email||'');
+  if(up){
+    if(await upSettle(env,up[1],upd.contractId,upd.currency,Number(upd.amount),null))
+      await env.RATE_LIMIT.put('lavapaid:'+upd.contractId,'1',{expirationTtl:2592000});
+    return;
+  }
   try {
     const seenKey = `lavapaid:${upd.contractId}`;
     if (await env.RATE_LIMIT.get(seenKey)) return;
@@ -1846,6 +1862,7 @@ async function lavaCredit(env, upd) {
       lagSec: paidAt ? Math.round((Date.now() - paidAt) / 1000) : null, keys: Object.keys(upd) }));
     const L = await userLang(env, tgid);
     const note = await grantPack(env, tgid, pack, L);
+    if(env.CHECKOUT_DB&&packId==='p1')await upSource(env,tgid,upd.contractId,Number(upd.amount),upd.currency||'RUB').catch(()=>console.warn('upgrade source unavailable'));
     await env.RATE_LIMIT.delete(`pendingDiscount:${tgid}`); // промо-скидка одноразовая, гасим ПОСЛЕ реальной оплаты
     const promoUsed = await peekOrderPromoCode(env, tgid);
     const { id: orderId, isFirst } = await recordOrder(env, { tgid, pack: packId, method: 'card', amount: upd.amount, currency: upd.currency || 'RUB', username: '', name: '', promo: promoUsed });
@@ -1935,6 +1952,8 @@ async function cryptoWebhook(request, env) {
     await env.RATE_LIMIT.put(seenKey, '1', { expirationTtl: 60 * 60 * 24 * 30 });
     const L = await userLang(env, tgid);
     const note = await grantPack(env, tgid, pack, L);
+    if(env.CHECKOUT_DB&&payload.pack==='p1'&&upd.payload.fiat==='RUB'&&upd.payload.invoice_id)
+      await upSource(env,tgid,'crypto:'+upd.payload.invoice_id,Number(upd.payload.amount),'RUB').catch(()=>console.warn('upgrade source unavailable'));
     await env.RATE_LIMIT.delete(`pendingDiscount:${tgid}`); // промо-скидка одноразовая, гасим ПОСЛЕ реальной оплаты
     const promoUsed = await peekOrderPromoCode(env, tgid);
     const { id: orderId, isFirst } = await recordOrder(env, { tgid, pack: payload.pack || '', method: 'crypto', amount: upd.payload.amount, currency: upd.payload.asset || upd.payload.fiat, username: '', name: '', promo: promoUsed });
@@ -2390,7 +2409,17 @@ async function tgWebhook(request, env, ctx) {
 
   // Подтверждаем оплату (в т.ч. продления подписки).
   if (upd.pre_checkout_query) {
-    await tgApi(env, 'answerPreCheckoutQuery', { pre_checkout_query_id: upd.pre_checkout_query.id, ok: true });
+    const pc=upd.pre_checkout_query;
+    let payload;
+    try{payload=JSON.parse(pc.invoice_payload)}catch{}
+    let valid=true;
+    if(payload?.up5){
+      const o=await upInfo(env,pc.from.id,payload.up5);
+      valid=o?.state==='pending'&&o.method==='stars'&&o.due===pc.total_amount&&pc.currency==='XTR';
+      if(valid)valid=!!await upSQL(env,`UPDATE fr_upgrade SET approval=?,approved_at=? WHERE id=? AND payment IS NULL
+        AND (approval IS NULL OR approval=? OR approved_at<?) RETURNING id`,pc.id,Date.now(),payload.up5,pc.id,Date.now()-600000).first();
+    }
+    await tgApi(env,'answerPreCheckoutQuery',{pre_checkout_query_id:pc.id,ok:valid,...(!valid&&{error_message:'Invoice unavailable'})});
     return new Response('ok');
   }
 
@@ -3362,6 +3391,9 @@ async function redeemPromo(env, chat, tgid, code, L, u) {
 async function handlePayment(env, msg, L) {
   const b = BL[L || 'en'];
   const sp = msg.successful_payment;
+  let up;
+  try{up=JSON.parse(sp.invoice_payload).up5}catch{}
+  if(up)return upSettle(env,up,sp.telegram_payment_charge_id,sp.currency,sp.total_amount,msg.from.id);
   try {
     // Telegram ретраит доставку successful_payment, если вебхук не ответил вовремя/200 —
     // без дедупа это тихо теряет начисление при гонке двух параллельных обработок одного
@@ -3373,6 +3405,8 @@ async function handlePayment(env, msg, L) {
     const payload = JSON.parse(sp.invoice_payload);
     const tgid = payload.tgid || msg.from.id;
     const pack = PACKS[payload.pack];
+    if(env.CHECKOUT_DB&&payload.pack==='p1'&&sp.currency==='XTR'&&String(tgid)===String(msg.from.id))
+      await upSource(env,tgid,sp.telegram_payment_charge_id,sp.total_amount,'XTR').catch(()=>console.warn('upgrade source unavailable'));
     if (!pack && !payload.credits) return; // тариф не найден (напр. каталог изменился после выставления счёта) — не логируем заказ без начисления
     let note = '';
     if (payload.credits && !pack) {
@@ -8277,3 +8311,96 @@ async function progressCron(env) {
 }
 
 
+
+// Checkout v2. Acquisition can be disabled independently of outstanding invoices.
+function checkoutV2(env) {
+  return !!env.CHECKOUT_DB && env.CHECKOUT_V2 === 'on' && !['on','followup'].includes(env.PRICE_TEST_V1);
+}
+function upSQL(env,sql,...args){return env.CHECKOUT_DB.prepare(sql).bind(...args)}
+async function upBalance(env,id){
+  if(!env.CHECKOUT_DB)return 0;
+  return (await upSQL(env,'SELECT SUM(remaining) AS n FROM fr_upgrade WHERE owner=?',String(id)).first())?.n||0;
+}
+async function upSpend(env,id,n){
+  if(!n)return;
+  // A merged guest may own two partial packs. Debit in a single SQL statement.
+  const result=await upSQL(env,`WITH eligible AS MATERIALIZED (
+    SELECT id,remaining,SUM(remaining) OVER(ORDER BY settled,id) AS running,
+    SUM(remaining) OVER() AS total FROM fr_upgrade WHERE owner=? AND remaining>0
+  ) UPDATE fr_upgrade SET remaining=(SELECT MAX(0,running-?) FROM eligible WHERE eligible.id=fr_upgrade.id)
+    WHERE id IN (SELECT id FROM eligible WHERE running-remaining<? AND total>=?) RETURNING id`,String(id),n,n,n).all();
+  if(!result.results.length)throw Error('Upgrade balance changed');
+}
+async function upSource(env,user,origin,paid,currency){
+  if(!checkoutV2(env)||!origin||!['RUB','XTR'].includes(currency)||!Number.isSafeInteger(paid)||paid<=0)return;
+  const method=currency==='XTR'?'stars':'rub';
+  const five=invoiceAmount(PACKS.p5,method,(await creditQuote(env,user)).creditPct.p5);
+  await upSQL(env,'INSERT OR IGNORE INTO fr_upgrade(id,owner,origin,paid,five,currency,created) VALUES(?,?,?,?,?,?,?)',
+   crypto.randomUUID(),String(user),currency+':'+origin,paid,five,currency,Date.now()).run();
+}
+async function upConsume(env,q,fresh){
+  if(!checkoutV2(env)||!fresh)return;
+  // Consume the source on the first paid use, including non-report uses.
+  const ids=await upSQL(env,`UPDATE fr_upgrade SET used=? WHERE id IN
+    (SELECT id FROM fr_upgrade WHERE owner=? AND used IS NULL ORDER BY created,id LIMIT ?) RETURNING id`,
+    Date.now(),String(q.tgid),q.cost||1).all();
+  if(q.kind==='report'&&fresh===1&&ids.results.length===1)return ids.results[0].id;
+}
+async function upInfo(env,user,id,open=false){
+  if(!env.CHECKOUT_DB||typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))return null;
+  const owner=String(user),now=Date.now();
+  if(open&&checkoutV2(env))await upSQL(env,'UPDATE fr_upgrade SET opened=? WHERE owner=? AND id=? AND used IS NOT NULL AND opened IS NULL',now,owner,id).run();
+  const r=await upSQL(env,'SELECT * FROM fr_upgrade WHERE owner=? AND id=? AND used IS NOT NULL',owner,id).first();
+  if(!r)return null;
+  if(r.payment)return {id,state:'paid'};
+  if(r.method&&!r.link&&r.started<now-90000){
+    await upSQL(env,'UPDATE fr_upgrade SET method=NULL,due=NULL WHERE id=? AND link IS NULL AND started=?',id,r.started).run();
+    return upInfo(env,user,id);
+  }
+  if(r.method)return {id,state:'pending',link:r.link,due:r.due,currency:r.currency,method:r.method};
+  if(!checkoutV2(env)||!r.opened||now>=r.opened+600000)return null;
+  const k=env.RATE_LIMIT;
+  if(+await k.get('credits:'+user)>0||+await k.get('unlim:'+user)>now||+await k.get('pro:'+user)>0||await upBalance(env,user))return null;
+  const stars=r.currency==='XTR';
+  if(stars?isGuestId(user):(!lavaConfigured(env)||!lavaOfferIds(env).p5))return null;
+  const total=Math.min(r.five,invoiceAmount(PACKS.p5,stars?'stars':'rub',(await creditQuote(env,user)).creditPct.p5));
+  const due=total-r.paid;
+  if(due<(stars?1:LAVA_MIN_RUB))return null;
+  return {id,state:'available',currency:r.currency,paid:r.paid,total,due,until:r.opened+600000,methods:stars?['stars']:['rub','sbp']};
+}
+async function upgradeRoute(request,env){
+  const b=await request.json(),session=await getSession(env,b.token);
+  if(!session)return json({error:'auth'});
+  const user=session.id,id=b.id,m=b.method;
+  const read=()=>upInfo(env,user,id);
+  const respond=offer=>json({offer,serverNow:Date.now()});
+  const q=await upInfo(env,user,id,b.action==='open');
+  if(b.action!=='buy'||!q||q.state!=='available')return respond(q);
+  if(!q.methods.includes(m)||b.expectedAmount!==q.due)return respond(q);
+  const started=Date.now();
+  const lock=await upSQL(env,'UPDATE fr_upgrade SET method=?,due=?,started=? WHERE id=? AND owner=? AND method IS NULL AND opened>? RETURNING id',m,q.due,started,id,String(user),Date.now()-600000).first();
+  if(!lock)return respond(await read());
+  const stars=m==='stars',title=b.lang==='en'?'FaceRate · 4 more analyses':'FaceRate · ещё 4 анализа';
+  const r=stars?await tgApi(env,'createInvoiceLink',{title,description:title,currency:'XTR',payload:JSON.stringify({up5:id}),prices:[{label:title,amount:q.due}]}):
+    await createLavaInvoice(env,user,'p5',b.lang,0,m==='sbp',{id,amount:q.due});
+  const link=stars?r.result:r.link;
+  if(!r.ok||!link||!/^https:\/\//.test(link)){
+    // No payment URL was delivered. A retry is safe for a rejected request.
+    await upSQL(env,'UPDATE fr_upgrade SET method=NULL,due=NULL WHERE id=? AND payment IS NULL AND link IS NULL AND started=?',id,started).run();
+    return json({error:'invoice'});
+  }
+  await upSQL(env,'UPDATE fr_upgrade SET link=?,contract=? WHERE id=? AND started=? AND method=?',link,r.contract||null,id,started,m).run();
+  return respond(await read());
+}
+async function upSettle(env,id,charge,currency,amount,actor){
+  if(!env.CHECKOUT_DB||!charge||typeof id!=='string'||!Number.isSafeInteger(amount)||amount<=0)return false;
+  const r=await upSQL(env,`UPDATE fr_upgrade SET payment=?,settled=?,remaining=4
+    WHERE id=? AND currency=? AND due=? AND payment IS NULL AND link IS NOT NULL
+    AND ((method='stars' AND owner=? AND currency='XTR') OR
+         (method IN ('rub','sbp') AND contract=? AND currency='RUB')) RETURNING *`,
+    currency+':'+charge,Date.now(),id,currency,amount,String(actor),String(charge)).first();
+  if(!r)return false;
+  await recordOrder(env,{tgid:r.owner,pack:'upgrade5',method:currency==='XTR'?'stars':'card',amount,currency,username:'',name:''})
+   .catch(()=>console.warn('upgrade order log failed',id));
+  return true;
+}

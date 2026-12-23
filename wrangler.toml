@@ -11,7 +11,8 @@ id = "252f7860538642e0a684414741893076"
 
 # Не-секретные переменные. Замени на свой @username бота (без @).
 [vars]
-PRICE_TEST_V1 = "on"
+PRICE_TEST_V1 = "off"
+CHECKOUT_V2 = "off"
 BOT_USERNAME = "faceratepay_bot"
 
 # Раз в час проверяет, не истёк ли активный розыгрыш (giveaway:current) — если да, сам
@@ -30,3 +31,7 @@ enabled = true
 #   wrangler secret put TG_WEBHOOK_SECRET
 #   wrangler secret put YUKASSA_PROVIDER_TOKEN   # карты РФ (ЮKassa provider_token из BotFather)
 #   wrangler secret put CRYPTOBOT_TOKEN          # Crypto Pay API token из @CryptoBot
+[[d1_databases]]
+binding = "CHECKOUT_DB"
+database_name = "facerate-checkout"
+database_id = "e09562f8-2d91-4c12-9da4-613f3c7c3d08"

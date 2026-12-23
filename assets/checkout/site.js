@@ -1,0 +1,152 @@
+// Production UI. No development routes, balances or client-side payment confirmations.
+window.FRCheckout=(()=>{
+ const $=id=>document.getElementById(id);
+ const tr=(ru,en)=>lang()==='ru'?ru:en;
+ function enable(){
+  if($('frCheckoutStyles'))return;
+  const css=document.createElement('link');
+  css.rel='stylesheet';css.id='frCheckoutStyles';css.href='assets/checkout/site.css?v=1';
+  document.head.append(css);
+  $('buyWallet').textContent=tr('Тарифы','Plans');
+ }
+ function button(parent,text,amount,fn,cls='link'){
+  const b=document.createElement('button');b.type='button';b.className='fr-btn '+cls;
+  b.textContent=text;
+  if(amount){const strong=document.createElement('strong');strong.textContent=amount;b.append(strong)}
+  b.onclick=()=>fn(b);parent.append(b);return b
+ }
+ function plans({st,actions,title,sub,home,shown,avail,price,choose,balance,guest,paid,teaser}){
+  enable();
+  const unit=m=>m==='stars'?' ★':' ₽';
+  const cost=(id,m=shown)=>price(id,st.packs[id],m)+unit(m);
+  const name=id=>id==='p1'?tr('Полный разбор','Full report'):tr(st.packs[id].label,st.packs[id].labelEn);
+  function page(h,s=''){actions.replaceChildren();title.textContent=h;sub.textContent=s;$('paywall').scrollTop=0}
+  function plan(id,cls){if(st.packs[id])button(actions,name(id),cost(id),()=>choose(id),cls)}
+  function more(){
+   page(tr('Пакеты и Pro','Packs and Pro'));plan('p5','main');plan('p1','alt');
+   if(st.packs.pro)button(actions,tr('Pro · измерения и PDF','Pro · measurements and PDF'),cost('pro'),()=>choose('pro'),'alt');
+   if(window.FMPro&&lang()==='ru')button(actions,'Пример Pro','',proExampleFn()||home);
+   button(actions,t('pwBack'),'',home)
+  }
+  if(teaser){
+   page(tr('Полный разбор','Full report'),tr('Ещё 6 оценок с пояснениями и 8–9 личных рекомендаций','6 more scores with explanations and 8–9 tips'));
+   if(st.credits||st.unlimUntil>Date.now())button(actions,tr('Открыть с баланса','Use balance'),st.unlimUntil>Date.now()?'∞':String(st.credits),balance,'main');
+   else plan('p1','main');
+   button(actions,tr('Пакеты и Pro','Packs and Pro'),'',more)
+  }else{
+   page(tr('Выбери пакет','Choose a plan'));
+   const first=st.singles7?'p5':'p1';plan(first,'main');plan(first==='p1'?'p5':'p1','alt');
+   if(!st.guest)button(actions,tr('Безлимиты','Unlimited plans'),'',()=>{
+    page(tr('Безлимиты','Unlimited plans'));['h1','d1','m1'].forEach(id=>plan(id,'alt'));button(actions,t('pwBack'),'',home)
+   });
+   else button(actions,t('gpFreeShort'),'',guest)
+  }
+  paid()
+ }
+ function methods({actions,title,sub,id,st,avail,price,buy,back,paid}){
+  enable();actions.replaceChildren();
+  title.textContent=tr('Способ оплаты','Payment method');sub.textContent=tr(st.packs[id].label,st.packs[id].labelEn);
+  function row(m,i){
+   const sum=price(id,st.packs[id],m);
+   const names={rub:tr('Картой','Card'),sbp:tr('СБП','SBP'),crypto:tr('Криптовалюта','Crypto'),stars:'Telegram Stars'};
+   const b=button(actions,names[m],sum+(m==='stars'?' ★':' ₽'),b=>buy(id,b,m,sum),i?'alt':'main');
+   const path={rub:'M3 5h18v14H3z M3 10h18 M7 15h3',sbp:'M3 8h17l-4-4 M21 16H4l4 4',stars:'M12 2l3 6.5 7 1-5 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5-5 7-1z',crypto:'M4 6h16v14H4z M4 6l13-4 M20 11h-6v4h6'}[m];
+   b.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>')
+  }
+  function show(all){
+   actions.replaceChildren();avail.slice(0,all?undefined:2).forEach(row);
+   if(!all&&avail.length>2)button(actions,tr('Другие способы','Other methods'),'',()=>show(true));
+   if(back)button(actions,t('pwBack'),'',back);
+   paid();
+   if(avail.includes('rub')||avail.includes('sbp')){
+    const d=document.createElement('details'),h=document.createElement('summary');h.textContent=tr('Оплата и помощь','Payment and help');d.append(h,document.createTextNode(t('pwTrust')));actions.append(d)
+   }
+  }
+  show(false)
+ }
+ let dispose;
+ function clear(){dispose?.();dispose=null}
+ function open(id){
+  clear();if(!id||!getAccount())return;
+  const panel=document.createElement('section');panel.id='frExtra';panel.className='fr-panel';panel.hidden=true;
+  $('pillarsBlock').after(panel);
+  const token=getAccount().token;
+  let timer,poll,dead=false,busy=false;
+  const refresh=()=>{if(!document.hidden&&!dead)request('status')};
+  dispose=()=>{dead=true;clearInterval(timer);clearTimeout(poll);document.removeEventListener('visibilitychange',refresh);panel.remove()};
+  function render(q,now){
+   clearInterval(timer);clearTimeout(poll);panel.replaceChildren();
+   if(!q){clear();return}
+   enable();panel.hidden=false;
+   const h=document.createElement('h2');h.textContent=tr('Ещё 4 анализа','4 more analyses');panel.append(h);
+   const desc=document.createElement('p');panel.append(desc);
+   const cash=n=>n+(q.currency==='XTR'?' ★':' ₽');
+   const pay=(txt,fn,cls)=>button(panel,txt,cash(q.due),fn,cls);
+   if(q.state==='paid'){
+    h.textContent=tr('Начислено 4 анализа','4 analyses added');refreshAccount();
+    button(panel,tr('Следующий анализ','Next analysis'),'',()=>$('resetBtn').click(),'alt');return
+   }
+   if(q.state==='pending'){
+    h.textContent=tr('Проверяем оплату','Checking payment');
+    desc.textContent=tr('Если уже оплатил, повторно платить не нужно.','Already paid? Do not pay again.');
+    if(q.link)pay(tr('Открыть счёт','Open invoice'),()=>follow(q.link),'alt');
+    button(panel,tr('Проверить статус','Check status'),'',refresh);
+    if(!document.hidden)poll=setTimeout(refresh,10000);return
+   }
+   const end=performance.now()+q.until-now;
+   const time=document.createElement('time');h.append(time);
+   const tick=()=>{
+    const n=Math.ceil((end-performance.now())/1000);
+    if(n<=0){clearInterval(timer);if(!busy)clear();return}
+    time.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
+   };timer=setInterval(tick,250);tick();
+   desc.textContent=tr('Пакет из 5 · ','Pack of 5 · ')+cash(q.total)+tr(' / оплачено ',' / paid ')+cash(q.paid);
+   pay(tr('Доплатить','Upgrade'),b=>{
+    b.remove();q.methods.forEach((m,i)=>pay(m==='stars'?'Telegram Stars':m==='rub'?tr('Картой','Card'):tr('СБП','SBP'),()=>request('buy',m,q.due),i?'alt':'main'))
+   },'main')
+  }
+  function follow(link){
+   if(!/^https:\/\//.test(link))return;
+   const w=tgMini();
+   if(w&&w.openInvoice&&link.startsWith('https://t.me/'))w.openInvoice(link,refresh);
+   else if(w&&w.openLink)w.openLink(link);
+   else location.assign(link)
+  }
+  async function request(action,method,expectedAmount){
+   if(busy||dead||getAccount()?.token!==token)return;
+   busy=true;
+   try{
+    const res=await fetch(WORKER_URL+'/upgrade5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,id,action,method,expectedAmount,lang:lang()})});
+    const d=await res.json();if(dead||getAccount()?.token!==token)return;
+    if(d.error)throw Error(d.error);
+    render(d.offer,d.serverNow);
+    if(action==='buy'&&d.offer?.link&&d.offer.method===method)follow(d.offer.link)
+   }catch{
+    if(!dead){clearInterval(timer);panel.replaceChildren();panel.hidden=false;button(panel,tr('Повторить проверку','Retry'),'',()=>request('open'),'alt')}
+   }finally{busy=false}
+  }
+  document.addEventListener('visibilitychange',refresh);request('open')
+ }
+ function teaser(st){
+  enable();const panel=$('teaserUpsell');panel.classList.add('fr-panel');panel.classList.remove('hidden');
+  panel.replaceChildren();
+  const head=document.createElement('h2'),note=document.createElement('p');
+  head.textContent=tr('Полный разбор','Full report');
+  note.textContent=tr('Ещё 6 оценок с пояснениями и 8–9 личных рекомендаций','6 more scores with explanations and 8–9 tips');
+  panel.append(head,note);
+  const cta=button(panel,t('tzOpen'),'',()=>openTeaserPaywall(true),'main');
+  button(panel,tr('Пакеты и Pro','Packs and Pro'),'',()=>openTeaserPaywall(false));
+  showTzBar(null);
+  const bar=$('tzBar'),anchor=bar.querySelector('button');
+  anchor.onclick=null;
+  const direct=anchor.cloneNode(true);anchor.replaceWith(direct);direct.onclick=()=>openTeaserPaywall(true);
+  fetchStatus(false).then(fresh=>{
+   if(!fresh.packs||!cta.isConnected)return;
+   const stars=fresh.methods.every(m=>m==='stars'),p=fresh.packs.p1;
+   const n=offerPrice(stars?p.stars:p.lavaRub,fresh.creditPct?.p1,stars?'stars':'rub');
+   const text=fresh.credits||fresh.unlimUntil>Date.now()?tr('Открыть с баланса','Use balance'):t('tzOpen')+' · '+n+(stars?' ★':' ₽');
+   cta.textContent=direct.textContent=text;
+  }).catch(()=>{});
+ }
+ return {enable,plans,methods,open,clear,teaser};
+})();

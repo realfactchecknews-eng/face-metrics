@@ -1,0 +1,38 @@
+const {chromium}=require(process.env.HOME+'/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const assert=require('node:assert/strict'),fs=require('node:fs');
+(async()=>{
+ const b=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-background-networking']});
+ try{
+ const source=fs.readFileSync('worker.js','utf8')+'\nexport { PACKS };';
+ const {PACKS}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+ for(const width of [320,390,1280]){
+  const p=await b.newPage({viewport:{width,height:820},isMobile:width<600,serviceWorkers:'block'});
+  const errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(3800);
+  const st={token:'dummy',user:{id:123},subscribed:true,methods:['rub','sbp','stars','crypto'],packs:PACKS,credits:0,checkoutV2:true};
+  let offer={id:'a',due:70,total:149,paid:79,currency:'RUB',state:'available',until:Date.now()+600000,methods:['rub','sbp']};
+  await p.route('**/*',async r=>{
+   const u=new URL(r.request().url()),path=u.pathname.slice(1)||'index.html';
+   if(u.hostname==='release.invalid'&&/^(index.html|app.js|pro.js|sharevideo.js|style.css|assets\/checkout\/[a-z0-9.\/-]+)$/.test(path))return r.fulfill({path});
+   if(u.pathname==='/me')return r.fulfill({json:st});
+   if(u.pathname==='/upgrade5'){
+    if(r.request().postDataJSON().action==='buy')offer={...offer,state:'paid'};
+    return r.fulfill({json:{offer,serverNow:Date.now()}})
+   }
+   return r.abort()
+  });
+  await p.goto('https://release.invalid/#analyze');
+  await p.evaluate(s=>{saveAccount(s);renderAccount(s);jumpToAnalysis();for(const id of ['results','analysisView','aiReport'])document.getElementById(id).classList.remove('hidden');showTeaserUpsell()},st);
+  const click=async selector=>p.locator(selector).first().click();
+  await click('#teaserUpsell .main');await p.waitForSelector('#pwActions svg');
+  assert.equal(await p.locator('#pwActions svg').count(),2);
+  await click('#pwActions .link');assert.equal(await p.locator('#pwActions svg').count(),4);
+  await click('#pwActions .link');await click('#pwActions .link');
+  assert((await p.innerText('#pwTitle')).includes('Pro'));
+  await p.evaluate(()=>{hidePaywall();jumpToAnalysis();for(const id of ['results','analysisView','aiReport'])document.getElementById(id).classList.remove('hidden');FRCheckout.open('a')});
+  await p.waitForTimeout(500);
+  await click('#frExtra .main');await click('#frExtra .alt');
+  await p.waitForFunction(()=>document.querySelector('#frExtra h2')?.textContent.includes('Начислено'));
+  assert.deepEqual(errors,[]);console.log('PASS production UI',width);await p.close();
+ }
+ }finally{await b.close()}
+})()
