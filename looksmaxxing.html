@@ -11,9 +11,8 @@
 <meta property="og:description" content="Что такое луксмаксинг простыми словами: софтмаксинг и хардмаксинг, PSL и тиры, что работает и что опасно." />
 <meta property="og:type" content="article" />
 <meta property="og:url" content="https://facerate.ru/looksmaxxing.html" />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400&family=Cinzel:wght@400&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="guide.css?v=5" />
+<link rel="stylesheet" href="assets/article-fonts.css?v=1" />
+<link rel="stylesheet" href="guide.css?v=6" />
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
 {"@type":"Question","name":"Что такое луксмаксинг простыми словами?","acceptedAnswer":{"@type":"Answer","text":"Луксмаксинг (от англ. looksmaxxing — «выжать максимум из внешности») — подход, при котором внешность раскладывают на измеримые черты и улучшают по ним: кожа, стрижка, вес, осанка, умение фотографироваться."}},
@@ -96,7 +95,7 @@ h1{font-size:clamp(40px,11.8vw,63px);margin:12px auto}
 }
 @media(prefers-reduced-motion:reduce){.lm-copy,.f3-st:before{animation:none}.lm-go{transition:none}}
 </style>
-<noscript><style>#lm-demo{display:none}.rv{opacity:1;transform:none}.timeline:before{transform:none}</style></noscript>
+
 </head>
 <body>
 <header class="lm-bar">
@@ -112,7 +111,7 @@ h1{font-size:clamp(40px,11.8vw,63px);margin:12px auto}
     <a class="lm-go" href="/#analyze">Начать анализ <span aria-hidden="true">→</span></a>
     <small>Раз в неделю бесплатно через Telegram · 18+</small>
   </div>
-  <div id="lm-demo">
+  <div id="lm-demo" hidden>
     <div class="lm-tag">Демо · модель лица</div>
     <div class="face3d" id="face3d">
       <canvas aria-label="Объёмная сетка лица с выбранным замером"></canvas>
@@ -324,9 +323,15 @@ h1{font-size:clamp(40px,11.8vw,63px);margin:12px auto}
     if (visible && !still && !touched) raf = requestAnimationFrame(frame);
   }
   function kick() { if (!raf) raf = requestAnimationFrame(frame); }
+  if (typeof fetch !== "function") return;
+  demo.hidden = false;
   fetch("assets/demo-face.json").then(function (r) { return r.json(); }).then(function (d) {
     V = d.v; E = d.e; size(); t0 = performance.now(); kick();
-    if ("IntersectionObserver" in window) new IntersectionObserver(function (es) { visible = es[0].isIntersecting; if (visible) kick(); }).observe(box);
+    if (typeof IntersectionObserver === "function") {
+      try {
+        new IntersectionObserver(function (es) { visible = es[0].isIntersecting; if (visible) kick(); }).observe(box);
+      } catch (error) { visible = true; }
+    }
   }).catch(function () { demo.hidden = true; });
   window.addEventListener("resize", function () { size(); kick(); });
   box.addEventListener("pointerdown", function (e) { touched = true; drag = { x: e.clientX, y0: yawUser }; box.setPointerCapture(e.pointerId); });
@@ -337,10 +342,19 @@ h1{font-size:clamp(40px,11.8vw,63px);margin:12px auto}
 </script>
 <script>
 (function () {
-  var io = "IntersectionObserver" in window ? new IntersectionObserver(function (es) {
-    es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
-  }, { threshold: 0.15 }) : null;
-  document.querySelectorAll(".rv").forEach(function (el) { if (io) io.observe(el); else el.classList.add("in"); });
+  // Text is visible by default. A failed observer must not disable the chart.
+  if (typeof IntersectionObserver === "function") {
+    try {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (!entry.isIntersecting) return;
+          entry.target.classList.add("in");
+          io.unobserve(entry.target);
+        });
+      }, { threshold: 0.15 });
+      document.querySelectorAll(".rv").forEach(function (el) { io.observe(el); });
+    } catch (error) { if (io) io.disconnect(); }
+  }
 })();
 </script>
 <script src="visit.js?v=1" data-art></script>

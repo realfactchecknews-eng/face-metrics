@@ -11,9 +11,8 @@
 <meta property="og:description" content="Все тиры PSL 0–8 в одной таблице: баллы, редкость и расшифровка. Узнай свой тир по фото." />
 <meta property="og:type" content="article" />
 <meta property="og:url" content="https://facerate.ru/tablica-luksmaksinga.html" />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400&family=Cinzel:wght@400&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="guide.css?v=5" />
+<link rel="stylesheet" href="assets/article-fonts.css?v=1" />
+<link rel="stylesheet" href="guide.css?v=6" />
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
 {"@type":"Question","name":"Что такое таблица луксмаксинга?","acceptedAnswer":{"@type":"Answer","text":"Это шкала тиров внешности по баллу PSL от 0 до 8: Subhuman, Саб 3 (Sub-3), LTN, MTN, HTN, Chadlite, Chad, Adam-lite и Тру Адам (True Adam). Балл 4.0 — ровно средняя внешность, половина людей выше, половина ниже."}},
@@ -102,8 +101,8 @@
   </div>
 
   <h2 class="rv">Где ты на кривой</h2>
-  <p class="rv">Подвигай ползунок: кривая показывает, как распределены люди по баллу PSL, а внизу — тир и сколько людей выглядят хуже.</p>
-  <div class="dist rv" id="dist">
+  <p class="rv" id="distHint" hidden>Подвигай ползунок: кривая показывает, как распределены люди по баллу PSL, а внизу — тир и сколько людей выглядят хуже.</p>
+  <div class="dist rv" id="dist" hidden>
     <svg viewBox="0 0 600 300" role="img" aria-label="Кривая распределения баллов PSL с зонами тиров">
       <defs>
         <linearGradient id="fillG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c4a46b" stop-opacity=".35"/><stop offset="1" stop-color="#c4a46b" stop-opacity="0"/></linearGradient>
@@ -169,10 +168,19 @@
 <script>
 (function () {
   // Появление блоков при прокрутке.
-  var io = "IntersectionObserver" in window ? new IntersectionObserver(function (es) {
-    es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
-  }, { threshold: 0.15 }) : null;
-  document.querySelectorAll(".rv").forEach(function (el) { if (io) io.observe(el); else el.classList.add("in"); });
+  // Text is visible by default. A failed observer must not disable the chart.
+  if (typeof IntersectionObserver === "function") {
+    try {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (!entry.isIntersecting) return;
+          entry.target.classList.add("in");
+          io.unobserve(entry.target);
+        });
+      }, { threshold: 0.15 });
+      document.querySelectorAll(".rv").forEach(function (el) { io.observe(el); });
+    } catch (error) { if (io) io.disconnect(); }
+  }
 
   // Кривая: модель шкалы — нормальное распределение, среднее 4.0, σ 0.75 (PSL = 4 + 0.75·z).
   var W = 600, H = 300, X0 = 20, X1 = 580, Y0 = 262, TOP = 30, MU = 4, SD = 0.75;
@@ -214,6 +222,8 @@
     dot.setAttribute("cx", x(v)); dot.setAttribute("cy", y(v));
   }
   inp.addEventListener("input", upd); upd();
+  document.getElementById("distHint").hidden = false;
+  document.getElementById("dist").hidden = false;
 })();
 </script>
 <script src="visit.js?v=1" data-art></script>

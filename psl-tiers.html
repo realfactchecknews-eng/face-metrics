@@ -7,7 +7,7 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
 <link rel="canonical" href="https://facerate.ru/psl-tiers.html" />
 <meta name="description" content="Классификация PSL-тиров по шкале 0–8, которую используют на looksmax.org: Sub-3, LTN, MTN, HTN, Chadlite, Chad, Adam-lite, True Adam. Диапазоны баллов и чем PSL отличается от Appeal." />
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="assets/article-fonts.css?v=1" />
 <style>
   :root { --accent:#c4a46b; }
   body { background:#0a0a0a; color:#cfcac4; font-family:'Cormorant Garamond',serif; line-height:1.75; margin:0; }
@@ -33,6 +33,12 @@
   table.cmp th, table.cmp td { text-align:left; padding:8px 10px; border-bottom:1px solid #1c1c1c; }
   table.cmp th { color:#888; font-weight:400; font-size:0.85rem; text-transform:uppercase; letter-spacing:0.05em; }
   .src { font-size:0.85rem; color:#666; }
+  @media (max-width: 640px) {
+    .tier { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; }
+    .tier .n, .tier .r { min-width:0; }
+    .tier .d { grid-column:1 / -1; }
+    table.cmp td { overflow-wrap:anywhere; hyphens:auto; }
+  }
 </style>
 <!-- Yandex.Metrika counter: тот же счётчик, что на главной, без вебвизора. Внутри
      iframe приложения (словарь открывается в нём) не считаем — это не отдельный визит. -->
