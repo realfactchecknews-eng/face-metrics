@@ -19,7 +19,7 @@ let now=Date.now();Date.now=()=>now;
 assert(!w.checkoutV2({...env,PRICE_TEST_V1:'on'}));
 assert(!w.checkoutV2({...env,CHECKOUT_V2:'off'}));
 const req=async(token,id,action='open',method,expectedAmount)=>(await w.upgradeRoute({json:()=>({token,id,action,method,expectedAmount})},env)).json();
-for(const [user,method,amount] of [[11,'rub',79],[12,'sbp',63],[13,'stars',79],[14,'rub',79],[15,'rub',79]]){
+for(const [user,method,amount] of [[11,'rub',69],[12,'sbp',63],[13,'stars',69],[14,'rub',79],[15,'rub',69],[16,'sbp',69],[17,'rub',63]]){
  const currency=method==='stars'?'XTR':'RUB',token='demo'+user;
  kv.set('sess:'+token,JSON.stringify({id:user}));kv.set('credits:'+user,'1');
  if(user===12)kv.set('resoffer:'+user,String(now+600000)+':A');
@@ -31,7 +31,7 @@ for(const [user,method,amount] of [[11,'rub',79],[12,'sbp',63],[13,'stars',79],[
  assert.equal((await req('demo11',user===11?'bad':id)).offer,null);
  const offer=(await req(token,id)).offer;
  if(user===14){assert.equal(offer,null);continue}
- const due=user===12?56:70;
+ const due=amount===63?56:80;
  assert.equal(offer.due,due);
  now+=599999;assert.equal((await req(token,id)).offer.until,offer.until);
  if(user===15){now++;assert.equal((await req(token,id,'buy',method,due)).offer,null);continue}

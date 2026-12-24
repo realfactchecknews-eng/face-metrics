@@ -75,7 +75,7 @@ const PACKS = {                          // тарифы: stars — XTR, rub —
   // оставлены на прежнем уровне (h1/d1 почти не покупают, задирать их бессмысленно). old* у
   // p1 = фактическая предыдущая цена (зачёркивается пока активна акция, см. SALE_ENDS_AT).
   // У остальных old* равны текущей цене — зачёркивания не будет (packsKb: `old && old > cur`).
-  p1: { type: 'credits', credits: 1, stars: 79,  rub: 79,   lavaRub: 79,   label: '1 анализ', labelEn: '1 analysis', oldStars: 99,   oldRub: 99,   oldLavaRub: 99 },
+  p1: { type: 'credits', credits: 1, stars: 69,  rub: 69,   lavaRub: 69,   label: '1 анализ', labelEn: '1 analysis', oldStars: 99,   oldRub: 99,   oldLavaRub: 99 },
   p5: { type: 'credits', credits: 5, stars: 149,  rub: 149,  lavaRub: 149,  label: '5 анализов', labelEn: '5 analyses', oldStars: 149,   oldRub: 149,  oldLavaRub: 149 },
   h1: { type: 'unlim',  hours: 1,    stars: 199, rub: 199,  lavaRub: 199,  label: 'Безлимит на час', labelEn: 'Hour unlimited', oldStars: 199,  oldRub: 199,  oldLavaRub: 199 },
   d1: { type: 'unlim',  hours: 24,   stars: 299, rub: 299,  lavaRub: 299,  label: 'Безлимит на день', labelEn: 'Day unlimited', oldStars: 299,  oldRub: 299,  oldLavaRub: 299 },
@@ -2321,12 +2321,12 @@ function saleCountdown(L) {
 // guidePct — персональная скидка на ведение (у владельца PDF-гайда она своя, см.
 // guideUpgradePct). Передаётся отдельно от общей: иначе в списке висело бы 999, а в счёте
 // приходило 599 — то самое расхождение экрана и чека, которое читается как обман.
-function packsKb(method, L, discPct, guidePct = discPct, singlePct = discPct) {
+function packsKb(method, L, discPct, guidePct = discPct, singlePct = discPct, fivePct = discPct) {
   const raw = (p) => method === 'stars' ? p.stars : (method === 'rub' || method === 'sbp') ? (p.lavaRub || p.rub) : p.rub;
   const rawOld = (p) => method === 'stars' ? p.oldStars : (method === 'rub' || method === 'sbp') ? (p.oldLavaRub || p.oldRub) : p.oldRub;
   const unit = (p) => method === 'stars' ? '⭐' : '₽';
   const cardLike = method === 'rub' || method === 'sbp';
-  const pctFor = (id) => (id === 'guide' ? guidePct : id === 'p1' ? singlePct : discPct);
+  const pctFor = (id) => (id === 'guide' ? guidePct : id === 'p1' ? singlePct : id === 'p5' ? fivePct : discPct);
   // Цена числом — она же решает порядок тарифов в списке.
   const curPrice = (id) => {
     const base = raw(PACKS[id]);
@@ -2380,7 +2380,7 @@ function packsKb(method, L, discPct, guidePct = discPct, singlePct = discPct) {
   }]);
   const cd = saleActive() ? saleCountdown(L) : null;
   if (cd) rows.unshift([{ text: (L === 'ru' ? `🔥 Цены недели! До повышения: ${cd}` : `🔥 Weekly prices! Ends in: ${cd}`), callback_data: 'noop' }]);
-  if (discPct && singlePct === discPct) rows.unshift([{ text: `🎁 Промо-скидка ${discPct}% уже применена`, callback_data: 'noop' }]);
+  if (discPct && singlePct === discPct && fivePct === discPct) rows.unshift([{ text: `🎁 Промо-скидка ${discPct}% уже применена`, callback_data: 'noop' }]);
   rows.push([{ text: BL[L].kbBack, callback_data: 'shop' }]);
   return { inline_keyboard: rows };
 }
@@ -3144,9 +3144,9 @@ async function handleCallback(env, cq) {
   } else if (data.startsWith('mth:')) {
     // Шаг 2: тарифы под выбранный способ.
     const method = data.slice(4);
-    const { creditPct: { p1: singlePct, p5: listDiscPct } } = await creditQuote(env, tgid);
+    const { listPct, creditPct: { p1: singlePct, p5: fivePct } } = await creditQuote(env, tgid);
     const guideDiscPct = await buyerDiscountPct(env, tgid, 'guide');
-    await reply(b.shopTitle, packsKb(method, L, listDiscPct, guideDiscPct, singlePct));
+    await reply(b.shopTitle, packsKb(method, L, listPct, guideDiscPct, singlePct, fivePct));
   } else if (data.startsWith('pay:')) {
     // Шаг 2: выставление счёта выбранным способом.
     const [, packId, method, expected] = data.split(':');
@@ -3154,9 +3154,9 @@ async function handleCallback(env, cq) {
     if (!pack) return;
     const discPct = await buyerDiscountPct(env, tgid, packId);
     if ((packId === 'p1' || packId === 'p5') && Number(expected) !== invoiceAmount(pack, method, discPct)) {
-      const { creditPct } = await creditQuote(env, tgid);
+      const { creditPct, listPct } = await creditQuote(env, tgid);
       await reply(L === 'ru' ? 'Проверь актуальные цены и выбери тариф.' : 'Check current prices and choose a plan.',
-        packsKb(method, L, creditPct.p5, await buyerDiscountPct(env, tgid, 'guide'), creditPct.p1));
+        packsKb(method, L, listPct, await buyerDiscountPct(env, tgid, 'guide'), creditPct.p1, creditPct.p5));
       return;
     }
     // Скидку больше НЕ гасим здесь — раньше она пропадала уже при выставлении счёта, даже
@@ -3893,9 +3893,9 @@ const PERSONAL_REF_OWNER_DISCOUNT_PCT = 15;
 // по всем способам оплаты берут процент из одного места.
 // Процент считается из цен, а не записан числом: поменяется 399 или 999 — цена ведения
 // для владельца гайда пересчитается сама и останется равной разнице.
-// Доплата до Pro после оплаченного полного разбора: Pro минус цена одного анализа (349 − 79 → 269).
+// Сохраняем прежний зачёт 79 для Pro независимо от новых цен на анализы.
 // Скидкой, как у ведения, — тот же товар в Lava, цена приходит из applyDiscount.
-function proUpgradePct() { return Math.round(100 * PACKS.p1.rub / PACKS.pro.rub); }
+function proUpgradePct() { return Math.round(100 * 79 / PACKS.pro.rub); }
 function guideUpgradePct() {
   return Math.round(100 * (1 - (PACKS.guide.rub - PACKS.gpdf.rub) / PACKS.guide.rub));
 }
@@ -3945,9 +3945,19 @@ async function creditQuote(env, tgid) {
   const until = parseInt(raw || '0', 10);
   const offerEndsAt = until > Date.now() ? until : 0;
   const offerPct = offerEndsAt ? RESULT_OFFER_PCT : 0;
-  const p5 = Math.max(base, offerPct);
+  // Новая сетка 69/149 уже включает цену предложения. Персональные скидки действуют.
+  // Старый таймер без суффикса или с :A сохраняет 63/119 до истечения.
+  const listPct = Math.max(base, offerPct);
+  if (!offerEndsAt || raw.endsWith(':fixed69')) {
+    return { offerEndsAt, offerPct, listPct, creditPct: { p1: base, p5: base } };
+  }
+  if (env.PRICE_TEST_V1 !== 'on' && env.PRICE_TEST_V1 !== 'followup') {
+    const legacy = raw.endsWith(':B') ? base : Math.max(base, 9); // 69 × 0.91 → 63
+    return { offerEndsAt, offerPct, listPct, creditPct: { p1: legacy, p5: listPct } };
+  }
+  const p5 = listPct;
   const p1 = offerEndsAt && raw.endsWith(':B') ? base : p5;
-  return { offerEndsAt, offerPct, creditPct: { p1, p5 } };
+  return { offerEndsAt, offerPct, listPct, creditPct: { p1, p5 } };
 }
 
 // Один участник на Telegram ID, без имени, фото и открытого ID в ключах аналитики.
@@ -4009,7 +4019,7 @@ async function startResultOffer(env, tgid, priceVersion) {
   if (await env.RATE_LIMIT.get(`resoffergiven:${tgid}`)) return 0;
   const until = Date.now() + RESULT_OFFER_MS;
   // Старый клиент и уже выданные предложения сохраняют прежние условия.
-  let arm = '';
+  let arm = ['on','followup'].includes(env.PRICE_TEST_V1) ? '' : 'fixed69';
   if (env.PRICE_TEST_V1 === 'on' && priceVersion === 1 && !isGuestId(tgid)) {
     arm = await enrollPriceTest(env, tgid).catch(() => { console.warn('price enrollment failed'); return ''; });
   }
@@ -8334,7 +8344,9 @@ async function upSpend(env,id,n){
 async function upSource(env,user,origin,paid,currency){
   if(!checkoutV2(env)||!origin||!['RUB','XTR'].includes(currency)||!Number.isSafeInteger(paid)||paid<=0)return;
   const method=currency==='XTR'?'stars':'rub';
-  const five=invoiceAmount(PACKS.p5,method,(await creditQuote(env,user)).creditPct.p5);
+  const quoted=invoiceAmount(PACKS.p5,method,(await creditQuote(env,user)).creditPct.p5);
+  // Старый счёт на 63 может быть оплачен уже после окончания его таймера.
+  const five=paid===63 ? Math.min(119,quoted) : quoted;
   await upSQL(env,'INSERT OR IGNORE INTO fr_upgrade(id,owner,origin,paid,five,currency,created) VALUES(?,?,?,?,?,?,?)',
    crypto.randomUUID(),String(user),currency+':'+origin,paid,five,currency,Date.now()).run();
 }

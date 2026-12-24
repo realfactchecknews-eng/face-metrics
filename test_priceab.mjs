@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const code = readFileSync('worker.js','utf8') +
-  '\nexport { startResultOffer, buyerDiscountPct, creditQuote, priceKey, priceReport, priceOrder, buy, packsKb };';
+  '\nexport { PACKS, startResultOffer, buyerDiscountPct, creditQuote, priceKey, priceReport, priceOrder, buy, packsKb };';
 const w = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+// Воспроизводим закрытый тест на исторической базовой цене.
+Object.assign(w.PACKS.p1,{stars:79,rub:79,lavaRub:79});
 const db = new Map();
 const env = { PRICE_TEST_V1:'on', LAVA_API_KEY:'fake', LAVA_OFFER_IDS:'{"p1":"one","p5":"five"}',
   RATE_LIMIT: {

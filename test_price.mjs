@@ -13,7 +13,7 @@ for (const [id, p] of Object.entries(packs)) {
   if (p.lavaRub != null) assert.strictEqual(p.lavaRub, p.rub, `${id}: цена Lava разошлась с рублёвой`);
 }
 
-assert.strictEqual(packs.p1.stars, 79, 'акционная цена одного анализа — 79');
+assert.strictEqual(packs.p1.stars, 69, 'цена одного анализа — 69');
 assert.strictEqual(packs.p1.oldStars, 99, 'зачёркиваться должна обычная цена 99');
 
 // Зачёркнутая цена обязана быть НАСТОЯЩЕЙ: той, что мы реально брали и вернём после акции.

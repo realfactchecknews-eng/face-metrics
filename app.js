@@ -5036,7 +5036,7 @@ function showPaywall(state, st, mode, direct) {
     var proPct = (st && st.proPct) || 0;
     var packs = (st && st.packs) || {
       // Только на случай недоступного воркера; держать равным PACKS в worker.js (проверяет test_packanchor).
-      p1: { stars: 79, rub: 79, lavaRub: 79, oldStars: 99, oldRub: 99, oldLavaRub: 99 },
+      p1: { stars: 69, rub: 69, lavaRub: 69, oldStars: 99, oldRub: 99, oldLavaRub: 99 },
       p5: { stars: 149, rub: 149, lavaRub: 149, oldStars: 149, oldRub: 149, oldLavaRub: 149 },
       h1: { stars: 199, rub: 199, lavaRub: 199, oldStars: 199, oldRub: 199, oldLavaRub: 199 },
       d1: { stars: 299, rub: 299, lavaRub: 299, oldStars: 299, oldRub: 299, oldLavaRub: 299 },

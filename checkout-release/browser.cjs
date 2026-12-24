@@ -9,7 +9,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   const p=await b.newPage({viewport:{width,height:820},isMobile:width<600,serviceWorkers:'block'});
   const errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(3800);
   const st={token:'dummy',user:{id:123},subscribed:true,methods:['rub','sbp','stars','crypto'],packs:PACKS,credits:0,checkoutV2:true};
-  let offer={id:'a',due:70,total:149,paid:79,currency:'RUB',state:'available',until:Date.now()+600000,methods:['rub','sbp']};
+  let offer={id:'a',due:80,total:149,paid:69,currency:'RUB',state:'available',until:Date.now()+600000,methods:['rub','sbp']};
   await p.route('**/*',async r=>{
    const u=new URL(r.request().url()),path=u.pathname.slice(1)||'index.html';
    if(u.hostname==='release.invalid'&&/^(index.html|app.js|pro.js|sharevideo.js|style.css|assets\/checkout\/[a-z0-9.\/-]+)$/.test(path))return r.fulfill({path});

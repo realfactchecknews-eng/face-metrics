@@ -43,6 +43,6 @@ const withDisc = lines(build(true)('stars', 'ru', 25, 25)).map((x) => x.text).jo
 assert.ok(/ХИТ СКИДКИ/.test(withDisc), 'при реальной скидке подпись пропала');
 
 // Персональная скидка на ведение должна доезжать до списка отдельным аргументом.
-assert.ok(/packsKb\(method, L, discPct, guidePct = discPct, singlePct = discPct\)/.test(w), 'список не принимает цену гайда отдельно');
-assert.ok(/packsKb\(method, L, listDiscPct, guideDiscPct, singlePct\)/.test(w), 'в список не передаётся скидка на ведение');
+assert.ok(/packsKb\(method, L, discPct, guidePct = discPct, singlePct = discPct, fivePct = discPct\)/.test(w), 'список не принимает цену гайда отдельно');
+assert.ok(/packsKb\(method, L, listPct, guideDiscPct, singlePct, fivePct\)/.test(w), 'в список не передаётся скидка на ведение');
 console.log('список тарифов: все проверки прошли');
