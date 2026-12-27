@@ -3447,3 +3447,41 @@ body:has(#landingSection.landing-visible) #langBtn {opacity:1;pointer-events:aut
 @media (prefers-reduced-motion:no-preference) {
   #sampleDialog[open] { animation:landItemIn .28s ease-out }
 }
+
+/* FaceRate landing. Keep the hero independent of checkout and upload controls. */
+.fr-hero .fr-lead {max-width:445px;color:#d0c8bb;line-height:1.55}
+.fr-hero .bp-scene {margin:clamp(16px,3.2svh,34px) 0}
+#beginBtn,#landDemo {width:min(310px,100%);border-radius:8px}
+#beginBtn {isolation:isolate;color:#21180c;border-color:#e4c890;background:linear-gradient(112deg,#f1d9a6,#cba564);letter-spacing:.11em}
+#beginBtn::before {background:#f4dfb6}
+#beginBtn:hover .btn-begin-fill {background:transparent}
+#beginBtn .btn-begin-arr {font:400 21px/1 Georgia,serif}
+.fr-free {max-width:300px;text-wrap:balance;color:#c1b6a4;font:400 12px/1.5 Manrope,Arial,sans-serif;margin:12px auto 18px}
+#landDemo {display:flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:10px 6px;border:1px solid #6b5737;background:#c4a46b08;color:#e5cea6;font-weight:500;text-decoration:none;transition:background .3s,border-color .3s}
+#landDemo:hover {border-color:var(--accent);background:#c4a46b18}
+#landingSection.landing-focus :is(.fr-free,#landDemo){opacity:0;pointer-events:none;transition:opacity .5s ease}
+.fr-proof {text-align:center;text-wrap:balance;margin:0 auto 34px}
+.fr-proof strong {display:block;color:#ead1a0;font:400 48px/1.1 'Cormorant Garamond',Georgia,serif;margin-bottom:6px}
+.fr-guide .fr-scale {display:flex;align-items:center;justify-content:space-between;gap:16px;text-decoration:none;padding:17px 20px;margin-top:22px;border:1px solid #52442f;border-radius:10px;background:linear-gradient(110deg,#c4a46b10,transparent);font:500 24px/1.2 'Cormorant Garamond',Georgia,serif}
+.fr-scale small {display:block;margin-top:5px;color:#c3bdb3;font:400 13px/1.5 Manrope,Arial,sans-serif}
+@media(max-height:740px){
+ .fr-hero {padding:32px 0 56px}
+ .fr-hero .land-brand{margin:0 auto 12px}
+ .fr-hero .fr-lead{font-size:14px;margin:12px auto 0}
+ .fr-hero .bp-scene{margin:13px 0}
+ .fr-free{margin:9px auto 12px}
+}
+@media(max-height:650px){
+ .fr-hero{padding:24px 0 20px}
+ .fr-title{font-size:clamp(32px,6vw,48px)}
+ .fr-hero .bp-scene{margin:9px 0}
+}
+@media(max-width:600px) and (max-height:820px){
+ body:has(#landingSection) #langBtn{bottom:auto;left:auto;top:max(8px,env(safe-area-inset-top));right:10px}
+ #landingSection .lc{width:24px;height:24px}
+ #landingSection .lc-tr{right:60px;top:20px}
+ #landingSection .lc-tl{top:20px;left:16px}
+ #landingSection .lc-bl{bottom:14px;left:12px}
+ #landingSection .lc-br{bottom:14px;right:12px}
+ .fr-hero .land-brand{font-size:10px}
+}
