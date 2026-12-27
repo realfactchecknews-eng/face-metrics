@@ -100,8 +100,9 @@ window.FRCheckout=(()=>{
     if(n<=0){clearInterval(timer);if(!busy)clear();return}
     time.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
    };timer=setInterval(tick,250);tick();
-   desc.textContent=tr('Пакет из 5 · ','Pack of 5 · ')+cash(q.total)+tr(' / оплачено ',' / paid ')+cash(q.paid);
-   pay(tr('Доплатить','Upgrade'),b=>{
+   const each=q.due%4===0 ? tr('По '+cash(q.due/4)+' за анализ. ',cash(q.due/4)+' each. ') : '';
+   desc.textContent=each+tr('Уже оплачено ','Already paid ')+cash(q.paid)+tr(' из ',' of ')+cash(q.total)+tr(' за пакет из 5.',' for the 5-pack.');
+   pay(tr('Получить ещё 4','Get 4 more'),b=>{
     b.remove();q.methods.forEach((m,i)=>pay(m==='stars'?'Telegram Stars':m==='rub'?tr('Картой','Card'):tr('СБП','SBP'),()=>request('buy',m,q.due),i?'alt':'main'))
    },'main')
   }

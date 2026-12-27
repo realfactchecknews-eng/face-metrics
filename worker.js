@@ -7627,7 +7627,7 @@ const FUNNEL_STEPS = [
 // Коды ошибок анализа: E-* от воркера (explainAiError, E-REF, E-LEN), отказы до модели
 // (auth, limit…), H5xx/NET/JS — сбой на стороне браузера. Всё прочее — other: эндпоинт
 // открыт, и произвольная строка не должна плодить ключи.
-const FUNNEL_FAIL_CODE = /^(E-[A-Z]{2,4}|E-\d{3}|H\d{3}|NET|JS|auth|sub|limit|ip|global|img|bad|server)$/;
+const FUNNEL_FAIL_CODE = /^(E-[A-Z]{2,4}|E-\d{3}|H\d{3}|NET(?:-FAST|-SLOW|-BODY|-OFF)?|JS|auth|sub|limit|ip|global|img|bad|server)$/;
 // Шаги с кодом причины: ключ KV на день и допустимые коды (остальное — other).
 const FUNNEL_SRC = 'direct|tg|mini(_ads_[a-z0-9_]{1,20})?|yandex|google|search|tiktok|vk|youtube|insta|utm_[a-z0-9_]{1,24}|art_[a-z0-9_-]{1,30}|ref_[a-z0-9.-]{1,40}';
 const FUNNEL_CODED = {
@@ -8361,12 +8361,16 @@ async function upConsume(env,q,fresh){
 async function upInfo(env,user,id,open=false){
   if(!env.CHECKOUT_DB||typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))return null;
   const owner=String(user),now=Date.now();
-  if(open&&checkoutV2(env))await upSQL(env,'UPDATE fr_upgrade SET opened=? WHERE owner=? AND id=? AND used IS NOT NULL AND opened IS NULL',now,owner,id).run();
+  // Зафиксировать исходную цену при первом открытии. Бонус за первую
+  // покупку остаётся для отдельного заказа. Уже открытые офферы не меняем.
+  if(open&&checkoutV2(env))await upSQL(env,`UPDATE fr_upgrade SET opened=?,
+    due=CASE WHEN paid=69 AND five=149 THEN five-paid ELSE due END
+    WHERE owner=? AND id=? AND used IS NOT NULL AND opened IS NULL AND method IS NULL`,now,owner,id).run();
   const r=await upSQL(env,'SELECT * FROM fr_upgrade WHERE owner=? AND id=? AND used IS NOT NULL',owner,id).first();
   if(!r)return null;
   if(r.payment)return {id,state:'paid'};
   if(r.method&&!r.link&&r.started<now-90000){
-    await upSQL(env,'UPDATE fr_upgrade SET method=NULL,due=NULL WHERE id=? AND link IS NULL AND started=?',id,r.started).run();
+    await upSQL(env,'UPDATE fr_upgrade SET method=NULL WHERE id=? AND link IS NULL AND started=?',id,r.started).run();
     return upInfo(env,user,id);
   }
   if(r.method)return {id,state:'pending',link:r.link,due:r.due,currency:r.currency,method:r.method};
@@ -8375,7 +8379,7 @@ async function upInfo(env,user,id,open=false){
   if(+await k.get('credits:'+user)>0||+await k.get('unlim:'+user)>now||+await k.get('pro:'+user)>0||await upBalance(env,user))return null;
   const stars=r.currency==='XTR';
   if(stars?isGuestId(user):(!lavaConfigured(env)||!lavaOfferIds(env).p5))return null;
-  const total=Math.min(r.five,invoiceAmount(PACKS.p5,stars?'stars':'rub',(await creditQuote(env,user)).creditPct.p5));
+  const total=r.due!=null ? r.paid+r.due : Math.min(r.five,invoiceAmount(PACKS.p5,stars?'stars':'rub',(await creditQuote(env,user)).creditPct.p5));
   const due=total-r.paid;
   if(due<(stars?1:LAVA_MIN_RUB))return null;
   return {id,state:'available',currency:r.currency,paid:r.paid,total,due,until:r.opened+600000,methods:stars?['stars']:['rub','sbp']};
@@ -8398,7 +8402,7 @@ async function upgradeRoute(request,env){
   const link=stars?r.result:r.link;
   if(!r.ok||!link||!/^https:\/\//.test(link)){
     // No payment URL was delivered. A retry is safe for a rejected request.
-    await upSQL(env,'UPDATE fr_upgrade SET method=NULL,due=NULL WHERE id=? AND payment IS NULL AND link IS NULL AND started=?',id,started).run();
+    await upSQL(env,'UPDATE fr_upgrade SET method=NULL WHERE id=? AND payment IS NULL AND link IS NULL AND started=?',id,started).run();
     return json({error:'invoice'});
   }
   await upSQL(env,'UPDATE fr_upgrade SET link=?,contract=? WHERE id=? AND started=? AND method=?',link,r.contract||null,id,started,m).run();

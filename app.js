@@ -2386,12 +2386,24 @@ var PSL_SCALE_PROMPT_METHOD = PSL_SCALE_HEAD_METHOD + PSL_SCALE_BANDS_METHOD;
 // не повторяем: ответ мог быть уже готов и списан, а повтор того же фото списал бы ещё раз.
 var FETCH_RETRY_MS = 4000;
 async function fetchAiOnce(body) {
+  // Ждём сеть до отправки фото. После долгого обрыва не дублируем платный запрос.
+  async function waitForConnection() {
+    if (typeof window === "undefined" || navigator.onLine !== false) return;
+    await new Promise(function (resolve) {
+      function finish() { clearTimeout(timer); window.removeEventListener("online", finish); resolve(); }
+      var timer = setTimeout(finish, 10000);
+      window.addEventListener("online", finish);
+    });
+    if (navigator.onLine === false) throw new Error("Network offline");
+  }
+  await waitForConnection();
   var t0 = Date.now();
   try {
     return await fetch(WORKER_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: body });
   } catch (e) {
     if (Date.now() - t0 > FETCH_RETRY_MS || !/fetch|network|load failed/i.test(String(e && e.message))) throw e;
     await new Promise(function (r) { setTimeout(r, 1500); });
+    await waitForConnection();
     return await fetch(WORKER_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: body });
   }
 }
@@ -2474,9 +2486,12 @@ async function callAI(metrics, shapeInfo) {
     _resumeSent = null; _lastSent = images; _lastSentFor = frontImg;
     var acc = getAccount();
     var body = JSON.stringify({ priceVersion: 1, prompt: prompt, images: images, token: acc ? acc.token : null, lang: lang(), stable: STABLE_SCORE, guestFree: freeGuestOn() });
+    var netStart = Date.now(), netStage = "request";
     var res = await fetchAiOnce(body);
     if (!res.ok) throw new Error("HTTP " + res.status);
+    netStage = "body";
     var data = await res.json();
+    netStage = "done";
     if (data.error) { if (data.error === "pay") fmStep("gate_pay"); else fmStep("ai_fail", data.code || data.error); stopAIHUD(); showGate(data); return; }
     var reportText = data.text || t("emptyAnswer");
     // Дерзкий режим — второй запрос поверх готового отчёта (балл считает нейтральный
@@ -2508,9 +2523,25 @@ async function callAI(metrics, shapeInfo) {
     if (data.cashback) showCashbackToast();
   } catch (err) {
     var em = String(err && err.message || ""), hm = /^HTTP (\d{3})/.exec(em);
-    fmStep("ai_fail", hm ? "H" + hm[1] : /fetch|network|load failed/i.test(em) ? "NET" : "JS");
+    var network = /fetch|network|load failed/i.test(em) && (netStage === "request" || netStage === "body");
+    var reason = em === "Network offline" ? "NET-OFF" : netStage === "body" ? "NET-BODY" :
+      Date.now()-netStart > FETCH_RETRY_MS+1500 ? "NET-SLOW" : "NET-FAST";
+    var code = hm ? "H"+hm[1] : network ? reason : "JS";
+    function recordFailure() { fmStep("ai_fail", code); }
+    if (network && navigator.onLine === false) window.addEventListener("online", recordFailure, {once:true});
+    else recordFailure();
     stopAIHUD();
-    aiErrorText.textContent = t("errPrefix") + err.message;
+    if (network) {
+      var stale = aiError.querySelector(".gate-actions");
+      if (stale) stale.remove();
+      aiErrorText.textContent = (lang()==="ru" ?
+        "Связь прервалась. Проверь интернет и баланс перед повтором. Если анализ списался, напиши в поддержку. " :
+        "Connection lost. Check your connection and balance before retrying. If a credit was used, contact support. ") + code;
+      var help = document.createElement("a");
+      help.className="gate-actions"; help.href="https://t.me/FaceRateSupport_bot";
+      help.target="_blank"; help.rel="noopener"; help.textContent=t("errSupport");
+      aiError.appendChild(help);
+    } else aiErrorText.textContent = t("errPrefix") + err.message;
     aiError.classList.remove("hidden");
   }
 }
