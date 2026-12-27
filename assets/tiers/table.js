@@ -49,15 +49,27 @@
  function make(kind){
   const c=document.createElement('canvas'),ctx=c.getContext('2d'),wide=kind==='preview',whole=kind==='whole';
   const w=c.width=wide?1200:1080,h=c.height=wide?630:whole?1500:1920;
-  let bg=ctx.createRadialGradient(w/2,h*.33,3,w/2,h*.33,h*.78);bg.addColorStop(0,'#2b2218');bg.addColorStop(1,'#090909');ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+  let bg=ctx.createRadialGradient(w/2,h*.33,3,w/2,h*.33,h*.78);bg.addColorStop(0,'#2b2218');bg.addColorStop(1,'#090909');ctx.fillStyle=whole?'#120f0c':bg;ctx.fillRect(0,0,w,h);
   ctx.strokeStyle='#927344';ctx.lineWidth=2;ctx.strokeRect(28,28,w-56,h-56);
   function txt(t,x,y,size,color='#f5ecd9',align='center'){ctx.fillStyle=color;ctx.font=size+'px Georgia';ctx.textAlign=align;ctx.fillText(t,x,y)}
   const gold='#e4c386';
   txt('F A C E R A T E    /    P S L    0 – 8',w/2,wide?85:123,28,gold);
   txt('Таблица луксмаксинга',w/2,wide?163:whole?212:390,wide?64:72);
   if(whole){
-   txt(names===male?'Мужская шкала':'Женская шкала',540,272,32,gold);
-   names.forEach((n,i)=>{const y=352+i*110;txt(n,100,y,42,'#fff5de','left');txt(ranges[i],970,y,40,gold,'right');ctx.fillStyle='#59492f';ctx.fillRect(424,y-16,295,4);ctx.fillStyle=gold;ctx.fillRect(424+starts[i]/8*295,y-19,295*((i?starts[i-1]:8)-starts[i])/8,10)})
+   const men=names===male;
+   txt(men?'Мужская шкала':'Женская шкала',540,272,37,gold);
+   const ru=men?['True Adam','Адам-лайт','Чад','Чадлайт','ХТН','МТН','ЛТН','Sub-3','']:['True Eve','Ева-лайт','Стейси','Стейси-лайт','ХТБ','МТБ','ЛТБ','Sub-3',''];
+   names.forEach((name,i)=>{
+    const y=380+i*110;
+    ctx.fillStyle='#59492f';ctx.fillRect(90,y-68,900,1);
+    txt(name,96,y,48,'#fff5de','left');
+    txt(ru[i],380,y-4,30,'#d4b989','left');
+    const x=570,len=156;
+    ctx.fillStyle='#57442b';ctx.fillRect(x,y-18,len,5);
+    ctx.fillStyle=gold;ctx.fillRect(x+starts[i]/8*len,y-22,len*((i?starts[i-1]:8)-starts[i])/8,13);
+    txt(ranges[i].replaceAll('.',',').replace(' – ','–'),986,y,46,gold,'right');
+   });
+   ctx.fillStyle='#59492f';ctx.fillRect(90,1302,900,1);
   }else{
    picks.forEach((i,k)=>{let x=w*(k?.72:.28);face(ctx,x,wide?334:816,wide?156:249,i,k);txt(names[i],x,wide?520:1180,wide?43:62);txt(ranges[i],x,wide?568:1260,wide?30:42,gold)});
    if(!wide)txt($('#gap').textContent,540,1410,35)

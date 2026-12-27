@@ -20,3 +20,22 @@
 @keyframes appear{from{opacity:0;transform:translateY(6px)}}
 @media(prefers-reduced-motion:reduce){#lab canvas{animation:none}}
 @media(max-width:420px){.pair,.save{gap:7px}.pair article{padding:9px 2px}.wrap{padding-inline:14px}#lab select{padding:0 1px}}
+.sub{color:#b4ada1;line-height:1.45}
+.tier-jumps{display:flex;flex-wrap:wrap;gap:0 22px}
+.tier-jumps a{padding:9px 0;color:var(--gold-hi);text-underline-offset:5px;text-decoration-color:#6b5636}
+#lab{margin-top:12px}
+#lab #whole,.tier-files figcaption a{background:linear-gradient(115deg,#f3dba7,#c39b61);color:#1c140a;font-weight:600}
+#cards,#scores{scroll-margin-top:20px}
+.tier-grid{border-spacing:0;border:1px solid #493923;border-radius:16px;width:100%;overflow:hidden;text-align:center;table-layout:fixed;background:linear-gradient(120deg,#1d1811,#100f0e 75%);font:clamp(14px,3.8vw,18px)/1.4 Georgia,serif;color:var(--hi)}
+.tier-grid caption{color:#c3b9a9;margin-bottom:12px;text-align:left}
+.tier-grid th,.tier-grid td{padding:12px 1px;font-weight:400}
+.tier-grid tbody :is(td,th){border-top:1px solid #332a1f}
+.tier-grid th{color:var(--gold-hi);font-variant-numeric:tabular-nums}
+.tier-grid thead{background:#302516}
+.tier-grid tbody tr:hover{background:#c4a46b10}
+.tier-files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(10px,3vw,24px)}
+.tier-files figure{margin:0}
+.tier-files img{display:block;width:100%;height:auto;border-radius:10px}
+.tier-files figcaption a{display:block;text-align:center;text-decoration:none;font-size:clamp(16px,4vw,20px);line-height:1.25;margin-top:12px;padding:12px 1px;border-radius:12px}
+.tier-files a:hover,.tier-jumps a:hover{filter:brightness(1.14)}
+@media(max-width:560px){.tier-files{grid-template-columns:1fr;gap:26px}}
