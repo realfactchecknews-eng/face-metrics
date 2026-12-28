@@ -27,7 +27,7 @@ assert.match(w, /const REPORT_CACHE_VER = 'v2';/, 'версия формата �
 
 // Замеры гайда и дуэль не кэшируем, и кэш проверяется ДО списания кредита.
 assert.match(w, /const cacheKey = !isMeasure && !body\.compare && imgs\.length/, 'замер и дуэль мимо кэша');
-const analyze = pick(w, /async function analyze\(request, env\)[\s\S]*?\n\}/);
+const analyze = pick(w, /async function analyze\(request, env, ctx\)[\s\S]*?\n\}/);
 assert.ok(analyze.indexOf('const hit = await env.RATE_LIMIT.get(cacheKey)') < analyze.indexOf('openrouter.ai'),
   'при попадании модель не вызывается');
 assert.match(w, /expirationTtl: 60 \* 24 \* 3600/, 'кэш живёт 60 дней');

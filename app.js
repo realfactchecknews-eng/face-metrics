@@ -7266,3 +7266,34 @@ document.addEventListener('click', async function (e) {
   }
   btn.disabled = false;
 });
+
+// Only refresh while the Russian landing page counter is in view.
+window.addEventListener('load', () => {
+  const el = document.getElementById('analysisCount');
+  if (!el || !window.IntersectionObserver) return;
+  let total = Number(el.textContent.replace(/\D/g, ''));
+  let timer, pending = false;
+  async function refresh() {
+    if (pending || document.hidden || !el.isConnected) return;
+    pending = true;
+    try {
+      const res = await fetch(WORKER_URL + '/analysis-count', {credentials:'omit', signal:AbortSignal.timeout(8000)});
+      if (!res.ok) return;
+      const next = (await res.json()).total;
+      if (Number.isSafeInteger(next) && next >= total) {
+        total = next;
+        el.textContent = total.toLocaleString('ru-RU') + '+';
+      }
+    } catch { /* Keep the last confirmed minimum. */ }
+    finally { pending = false; }
+  }
+  const observer = new IntersectionObserver(([entry]) => {
+    clearInterval(timer);
+    if (!el.isConnected) return observer.disconnect();
+    if (entry.isIntersecting) {
+      refresh();
+      timer = setInterval(refresh, 60000);
+    }
+  });
+  observer.observe(el);
+}, {once:true});

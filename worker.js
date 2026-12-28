@@ -146,9 +146,10 @@ export default {
   async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') return cors(null, 204);
     const path = new URL(request.url).pathname;
-    // Единственный GET-роут во всём воркере — статичная HTML-страница статистики.
-    // Сама она не содержит данных, только форму токена и JS, который дальше стучится
-    // в /admin-stats/data (POST) — там уже настоящая проверка секрета.
+    if (path === '/analysis-count') {
+      if (request.method !== 'GET') return new Response(null, {status: 405, headers: {Allow: 'GET, OPTIONS'}});
+      return publicAnalysisCount(request, env, ctx);
+    }
     if (request.method === 'GET') {
       if (path === '/admin-stats') return adminStatsPage();
       if (path.startsWith('/go/')) return await adcastClick(env, path.slice(4));
@@ -190,7 +191,7 @@ export default {
       if (path === '/progress')     return await progressGet(request, env);
       if (path === '/progress-tip') return await progressTip(request, env);
       if (path === '/guide-text')   return await guideText(request, env);
-      return await analyze(request, env);
+      return await analyze(request, env, ctx);
     } catch (e) {
       return json({ error: 'server', text: 'Внутренняя ошибка: ' + e.message });
     }
@@ -399,7 +400,7 @@ async function logSpend(env, tgid, e) {
 }
 
 // ─────────────────────────── Анализ ───────────────────────────
-async function analyze(request, env) {
+async function analyze(request, env, ctx) {
   let body;
   try { body = await request.json(); } catch { return cors('Bad JSON', 400); }
   // В режиме замера промпт строит сам воркер (buildMeasurePrompt), клиент его не
@@ -833,6 +834,8 @@ async function analyze(request, env) {
 
   const rates = ratesP ? await ratesP : null;
   const offerEndsAt = isTeaser ? await startResultOffer(env, tgid, body.priceVersion) : 0;
+  // Cache hits return earlier. Counting must never delay or fail the report.
+  if (!isMeasure && !body.compare && env.CHECKOUT_DB && ctx) ctx.waitUntil(countReport(env, data.choices[0].message.content));
   return json({ text, mode, upgradeId:q.upgradeId, teaser: isTeaser, creditsLeft, freeLeft, subscribed, cashback, rates, offerEndsAt, offerPct: RESULT_OFFER_PCT });
 }
 
@@ -7746,6 +7749,31 @@ const WEEK_TIERS = [[5.3, 'Chadlite и выше'], [4.6, 'HTN'], [3.6, 'MTN'], [
 const WEEK_MIN_N = 50;   // меньше — проценты врут, пост не собираем
 const WEEK_URL = 'https://t.me/faceratepay_bot/rate?startapp=ads_week';
 const RU_MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+
+async function countReport(env, text) {
+  try {
+    if (!Number.isFinite(scoreFromPillars(text))) return;
+    await env.CHECKOUT_DB.prepare('UPDATE fr_analysis_total SET total = total + 1 WHERE id = 1').run();
+  } catch { console.warn('Analysis counter write failed'); }
+}
+
+async function publicAnalysisCount(request, env, ctx) {
+  const key = new URL('/analysis-count', request.url).href;
+  const cache = globalThis.caches?.default;
+  const hit = await cache?.match(key).catch(() => null);
+  if (hit) return hit;
+  try {
+    const total = await env.CHECKOUT_DB.prepare('SELECT total FROM fr_analysis_total WHERE id = 1').first('total');
+    if (!Number.isSafeInteger(total) || total < 0) throw new Error();
+    const response = Response.json({total}, {headers: {
+      'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=60'
+    }});
+    if (cache && ctx) ctx.waitUntil(cache.put(key, response.clone()).catch(() => {}));
+    return response;
+  } catch {
+    return new Response(null, {status: 503, headers: {'Cache-Control': 'no-store'}});
+  }
+}
 
 async function pslStatBump(env, text) {
   const v = pillarsFromText(text), psl = scoreFromValues(v);
