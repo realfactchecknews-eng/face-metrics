@@ -1,0 +1,36 @@
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const db=new DatabaseSync(':memory:');
+const migration=readFileSync('checkout-release/analytics.sql','utf8');
+db.exec(migration);
+const source=readFileSync('worker.js','utf8')+'\nexport {checkoutReport,rememberRoute}';
+const w=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+const kv=new Map([['sess:valid','{"id":123}']]);
+const env={RATE_LIMIT:{get:async k=>kv.get(k),put:async(k,v)=>kv.set(k,v)},CHECKOUT_DB:{prepare(sql){
+ const stmt=db.prepare(sql);return {bind(...args){return {run:()=>stmt.run(...args),all:()=>({results:stmt.all(...args)})}}}
+}}};
+const req=(path,body)=>w.default.fetch(new Request('https://example.org/'+path,{method:'POST',body:JSON.stringify(body)}),env);
+const send=body=>req('checkout-event',{token:'valid',pack:'upgrade5',method:'sbp',step:'attempt',...body});
+for(const invalid of [{token:'invalid'},{pack:'random'},{step:'paid'},{method:'weird'},{step:'seen'}])assert.equal((await send(invalid)).status,204);
+assert.deepEqual(await w.checkoutReport(env,Date.now()),[]);
+for(const step of ['seen','pick','attempt','attempt','invoice','network'])await send({step,method:['seen','pick'].includes(step)?'':'sbp'});
+db.exec(migration);
+const data=await w.checkoutReport(env,Date.now());
+assert.equal(data.length,5);
+assert.equal(data.find(r=>r.step==='attempt').n,2);
+assert(!JSON.stringify(data).includes('valid'));
+assert.equal((await req('admin-stats/data',{view:'overview'})).status,403);
+let task;
+w.rememberRoute(env,{waitUntil:p=>task=p},{ok:true,contract:'sample'},'sbp');await task;
+assert.equal(kv.get('checkout-route:sample'),'sbp');
+const page=await (await w.default.fetch(new Request('https://example.org/admin-stats'),env)).text();
+const render=new Function(page.slice(page.indexOf('function esc(s)'),page.indexOf('function dashDraw('))+';return checkoutPanel')();
+const cut=Math.floor(Date.now()/864e5)*864e5;
+const html=render(data,[{ts:cut,pack:'upgrade5',method:'card',checkoutMethod:'sbp',amount:80,currency:'RUB'}],cut);
+for(const text of ['Доплата до 5','СБП','80 ₽','50%','Сеть или чтение ответа'])assert(html.includes(text));
+assert(!html.includes('Lava без разбивки'));
+db.close();
+assert.equal(await w.checkoutReport(env,Date.now()),null);
+assert.equal((await send({})).status,204);
+console.log('PASS aggregate isolation, labels, report, fallback');

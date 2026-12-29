@@ -4647,6 +4647,10 @@ function prefetchInvoice(pack, payMethod, expectedAmount) {
 function buyPack(pack, btn, payMethod, expectedAmount) {
   var acc = getAccount();
   if (!acc) { backToUploadTop(); return; }
+  const payStats=window.FRCheckout, chosen=payMethod||"stars";
+  payStats?.track?.(pack,"pick");
+  payStats?.track?.(pack,"attempt",chosen);
+  let awaitingInvoice=true;
   if (btn) { btn.disabled = true; btn.textContent = t("invoiceCreating"); }
   // Pro: вкладку открываем сразу в клике (после fetch её заблокирует), чтобы страница с отчётом
   // и фото осталась — иначе после возврата пришлось бы заново скачивать и разбирать снимок.
@@ -4654,6 +4658,8 @@ function buyPack(pack, btn, payMethod, expectedAmount) {
   var key = acc.token + ":" + pack + ":" + payMethod + ":" + expectedAmount, pre = _invPre && _invPre.key === key && Date.now() - _invPre.t < 600000 ? _invPre.p : null;
   _invPre = null;   // одна ссылка — одна попытка оплаты
   (pre || invoiceReq(acc, pack, payMethod, expectedAmount)).then(function(d){
+    awaitingInvoice=false;
+    payStats?.outcome?.(pack,chosen,d);
     if (btn) btn.disabled = false;
     if (d.error === "price_changed") {
       if (win) win.close();
@@ -4678,7 +4684,7 @@ function buyPack(pack, btn, payMethod, expectedAmount) {
       if (frontImg && (_pwMode === "teaser" || _pwMode === "pro" || _pendingAnalysis)) saveResumePhotos();
     }
     if (W && /^https:\/\/t\.me\/(\$|invoice\/)/.test(d.link)) {
-      W.openInvoice(d.link, function (status) { if (status === "paid") { refreshAccount(); pwRecheck(true); } });
+      W.openInvoice(d.link, function (status) { if (["cancelled","failed"].includes(status)) payStats?.track?.(pack,status,chosen); if (status === "paid") { refreshAccount(); pwRecheck(true); } });
     } else if (W) {
       if (/^https:\/\/t\.me\//.test(d.link)) W.openTelegramLink(d.link); else W.openLink(d.link);
     } else if (win) {
@@ -4698,7 +4704,7 @@ function buyPack(pack, btn, payMethod, expectedAmount) {
       if (pw && !pw.classList.contains("hidden")) pwRecheck(true);
       if (++tries >= 120) clearInterval(iv);
     }, 5000);
-  }).catch(function(){ if (win) win.close(); if (btn) { btn.disabled = false; btn.textContent = t("netErr"); } });
+  }).catch(function(){ payStats?.track?.(pack,awaitingInvoice?"network":"open_error",chosen); if (win) win.close(); if (btn) { btn.disabled = false; btn.textContent = t("netErr"); } });
 }
 
 (function initAccount() {
@@ -4921,6 +4927,7 @@ function proAfterReport() {
       buy.onclick=()=>openProPay();detail.append(buy);
       document.getElementById("frProDetails")?.remove();
       document.getElementById("aiRecs").after(detail);
+      window.FRCheckout.watch?.(buy,"pro");
       return;
     }
     var ru = lang() === "ru", p = st.packs.pro, ms = st.methods || [];
@@ -5123,6 +5130,7 @@ function showPaywall(state, st, mode, direct) {
       var p = packs[id]; if (!p) return;
       // Выбрали Pro — после оплаты ждём pro-кредит (pwRecheck) и собираем Pro. Передумали — обычный путь.
       setProWanted(id === "pro");
+      checkoutUI?.track?.(id,"pick");
       if(checkoutUI)return checkoutUI.methods({actions,title,sub,id,st,avail,price:payPrice,buy:buyPack,
         back:home===renderPro?null:home,paid:home===renderPro?()=>{}:paidBtn});
       if (avail.length === 1) { buyPack(id, null, avail[0], payPrice(id, p, avail[0])); return; }
@@ -6840,6 +6848,8 @@ function pgShowLocked(pack){
     b.innerHTML = label;
     b.addEventListener('click', () => buyPack(packId || 'guide', b, method));
     box.appendChild(b);
+    window.FRCheckout?.watch?.(b,packId||'guide');
+    window.FRCheckout?.watch?.(b,packId||'guide',method);
   };
 
   // Две двери: PDF-гайд за 399 и гайд с ведением за 999. Без таблицы человек не видит,
@@ -6903,6 +6913,8 @@ function pgShowLocked(pack){
     b.innerHTML = label;
     b.addEventListener('click', () => buyPack(packId, b, 'stars'));
     starRow.appendChild(b);
+    window.FRCheckout?.watch?.(b,packId);
+    window.FRCheckout?.watch?.(b,packId,'stars');
   };
   mkStar('Ведение ' + tag(stars, p.oldStars, '⭐'), 'guide');
   if (pdf && pdf.stars && !ownsPdf) mkStar('PDF ' + pdf.stars + '⭐', 'gpdf');

@@ -180,7 +180,8 @@ export default {
       if (path === '/auth-webapp')      return await authWebApp(request, env);
       if (path === '/giveaway')         return await giveawayApi(request, env);
       if (path === '/upgrade5') return await upgradeRoute(request, env);
-      if (path === '/buy')        return await buy(request, env);
+      if (path === '/checkout-event') return checkoutEvent(request,env);
+      if (path === '/buy')        return await buy(request, env, ctx);
       if (path === '/sendcard')   return await sendCard(request, env);
       if (path === '/feedback')   return await submitFeedback(request, env);
       if (path === '/funnel')     return await funnelHit(request, env);
@@ -1536,7 +1537,7 @@ function invoiceAmount(pack, method, pct) {
   if (method === 'rub' || method === 'sbp') return Math.max(LAVA_MIN_RUB, applyDiscount(pack.lavaRub, pct));
   return applyDiscount(pack.rub, pct);
 }
-async function buy(request, env) {
+async function buy(request, env, ctx) {
   let body; try { body = await request.json(); } catch { return cors('Bad JSON', 400); }
   const sess = await getSession(env, body.token);
   if (!sess) return json({ error: 'auth', text: 'Сначала войдите через Telegram.' });
@@ -1574,11 +1575,13 @@ async function buy(request, env) {
   }
   if (method === 'rub' && lavaConfigured(env)) {
     const d = await createLavaInvoice(env, sess.id, body.pack, L, discPct, false);
+    rememberRoute(env,ctx,d,method);
     if (!d.ok) return json({ error: 'invoice', text: 'Не удалось создать счёт: ' + (d.error || '') });
     return json({ link: d.link });
   }
   if (method === 'sbp' && lavaConfigured(env)) {
     const d = await createLavaInvoice(env, sess.id, body.pack, L, discPct, true);
+    rememberRoute(env,ctx,d,method);
     if (!d.ok) return json({ error: 'invoice', text: 'Не удалось создать счёт: ' + (d.error || '') });
     return json({ link: d.link });
   }
@@ -1774,7 +1777,7 @@ async function createLavaInvoice(env, tgid, packId, L, discPct = 0, sbp = false,
   }).then(x => x.json()).catch(e => ({ error: e.message }));
   if (!r.paymentUrl) return { ok: false, error: r.error?.message || r.message || JSON.stringify(r).slice(0, 200) };
   if(upgrade&&!r.id&&!r.contractId)return {ok:false};
-  return { ok: true, link: r.paymentUrl, ...(upgrade?{contract:String(r.id||r.contractId)}:{}) };
+  return { ok: true, link: r.paymentUrl, ...((r.id||r.contractId)?{contract:String(r.id||r.contractId)}:{}) };
 }
 
 // Вебхук Lava.top: аутентификация Basic (логин/пароль задаются при настройке вебхука в их кабинете),
@@ -1868,7 +1871,9 @@ async function lavaCredit(env, upd) {
     if(env.CHECKOUT_DB&&packId==='p1')await upSource(env,tgid,upd.contractId,Number(upd.amount),upd.currency||'RUB').catch(()=>console.warn('upgrade source unavailable'));
     await env.RATE_LIMIT.delete(`pendingDiscount:${tgid}`); // промо-скидка одноразовая, гасим ПОСЛЕ реальной оплаты
     const promoUsed = await peekOrderPromoCode(env, tgid);
-    const { id: orderId, isFirst } = await recordOrder(env, { tgid, pack: packId, method: 'card', amount: upd.amount, currency: upd.currency || 'RUB', username: '', name: '', promo: promoUsed });
+    let route;
+    try{route=await env.RATE_LIMIT.get('checkout-route:'+upd.contractId)}catch{}
+    const { id: orderId, isFirst } = await recordOrder(env, { tgid, pack: packId, method: 'card', ...(['rub','sbp'].includes(route)?{checkoutMethod:route}:{}), amount: upd.amount, currency: upd.currency || 'RUB', username: '', name: '', promo: promoUsed });
     if (!(await trackMediaPromoPurchase(env, tgid, pack, 'card', upd.amount))) await trackReferralPurchase(env, tgid, pack, 'card', upd.amount);
     const gotBonus = isFirst && await grantFirstPurchaseBonus(env, tgid);
     const extra = [gotBonus ? BL[L].firstBuyBonus(FIRST_BUY_DISCOUNT_PCT) : '', isFirst && pack?.type !== 'guide' ? BL[L].trackingOpen : '', await m1UpsellText(env, tgid, pack, L)].filter(Boolean).join('\n\n');
@@ -5603,6 +5608,40 @@ async function dashboardBulk(env,keys) {
   }
   return values;
 }
+async function checkoutEvent(request,env) {
+  const empty=()=>cors(null,204);
+  try {
+    if(!env.CHECKOUT_DB || Number(request.headers.get('content-length'))>1024)return empty();
+    const {token,pack,method,step}=await request.json();
+    if(typeof token!=='string'||!token||token.length>200||
+       !['p1','p5','h1','d1','m1','pro','guide','gpdf','upgrade5'].includes(pack))return empty();
+    if(['seen','pick'].includes(step)){
+      if(method!=='')return empty();
+    }else if(!['rub','stars','crypto','sbp'].includes(method)||
+      !['shown','attempt','invoice','provider','invalid','network','access','price','expired','open_error','cancelled','failed'].includes(step))return empty();
+    if(!await getSession(env,token))return empty();
+    await env.CHECKOUT_DB.prepare("INSERT INTO fr_checkout_counts(day,pack,method,step) VALUES(date('now'),?,?,?) ON CONFLICT(day,pack,method,step) DO UPDATE SET n=n+1").bind(pack,method,step).run();
+  } catch { console.warn('checkout metric unavailable'); }
+  return empty();
+}
+
+async function checkoutReport(env,now){
+  if(!env.CHECKOUT_DB)return null;
+  const first=new Date(now-28*864e5).toISOString().slice(0,10);
+  try{
+    const result=await env.CHECKOUT_DB.prepare('SELECT day,pack,method,step,n FROM fr_checkout_counts WHERE day>=?').bind(first).all();
+    return result.results;
+  }catch{return null}
+}
+
+// Preserve the requested Lava route independently of the payment and credit logic.
+function rememberRoute(env,ctx,invoice,method){
+  if(!ctx||!invoice.ok||!invoice.contract)return;
+  ctx.waitUntil((async()=>{
+    try{await env.RATE_LIMIT.put('checkout-route:'+invoice.contract,method,{expirationTtl:7*86400})}catch{}
+  })());
+}
+
 async function dashboardDays(env, now) {
   const dates = Array.from({length:57}, (_,i)=>new Date(now-i*86400000).toISOString().slice(0,10));
   const keys = dates.flatMap(d => [...DASH_STEPS.map(k=>'fn:'+d+':'+k), 'fnerr:'+d,'fnscan:'+d,'fnsrc:'+d,'orused:'+d]);
@@ -5658,8 +5697,8 @@ async function adminStatsData(request, env) {
   const privateJSON = data => Response.json(data, { headers:{'Cache-Control':'private, no-store'} });
   if (body.view === 'overview') {
     const now=Date.now();
-    const [days,report]=await Promise.all([dashboardDays(env,now),priceReport(env).catch(()=>'Отчёт временно недоступен')]);
-    return privateJSON({days,report,now});
+    const [days,checkout,report]=await Promise.all([dashboardDays(env,now),checkoutReport(env,now),priceReport(env).catch(()=>'Отчёт временно недоступен')]);
+    return privateJSON({days,checkout,report,now});
   }
   if (body.view === 'yandex') {
     const period=[7,14,28].includes(body.days)?body.days:7;
@@ -5747,6 +5786,8 @@ body{max-width:1260px;margin:auto;font-variant-numeric:tabular-nums}
 #overview #searchData[aria-busy=true]{opacity:.64}
 @media(max-width:440px){#app>h1 em{display:none}#overview #ranges button{font-size:12px;padding:8px 6px}}
 #overview .metric{display:block;font-size:clamp(20px,2.1vw,30px);letter-spacing:-.7px;line-height:1.55}
+#overview details summary{cursor:pointer;color:var(--gold-hi);padding:14px 0;font-weight:600}
+#overview details h3{font-size:14px;margin:18px 0 8px}
 #overview .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;font-size:13px;margin:12px 0 4px}
 #overview .row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #overview .track{height:5px;border-radius:5px;background:#28292c;overflow:hidden}
@@ -5830,6 +5871,51 @@ function money(tx){
   const users=new Set(tx.map(t=>String(t.tgid))).size;
   return {rub:sum(rub,'amount'),stars:sum(tx.filter(t=>t.currency==='XTR'),'amount'),orders:tx.length,users,check:rub.length?sum(rub,'amount')/rub.length:null};
 }
+function checkoutPanel(data,orders,cut){
+  if(!data)return dashCard('Воронка оплаты','<small>События временно недоступны. Журнал покупок работает отдельно.</small>');
+  const products={p1:'1 анализ',p5:'5 анализов',upgrade5:'Доплата до 5',pro:'Pro',h1:'Час',d1:'Сутки',m1:'Месяц',guide:'Ведение',gpdf:'PDF'};
+  const methods={rub:'Карта',sbp:'СБП',stars:'Stars',crypto:'Крипто',card:'Lava без разбивки'};
+  const reasons={network:'Сеть или чтение ответа',provider:'Счёт не создан',invalid:'Ответ без ссылки',access:'Вход или права',price:'Изменилась цена',expired:'Доплата недоступна',open_error:'Переход к оплате',cancelled:'Отмена в Telegram',failed:'Сбой в Telegram'};
+  const label=(map,k)=>Object.hasOwn(map,k)?map[k]:'Прочее';
+  const day=ms=>new Date(ms).toISOString().slice(0,10);
+  const since=data.map(x=>x.day).sort()[0];
+  const range=(from,to)=>{
+    const ev=data.filter(x=>x.day>=day(from)&&x.day<day(to));
+    const tx=orders.filter(t=>t.ts>=from&&t.ts<to);
+    const route=t=>t.checkoutMethod||t.method;
+    const table=(map,field)=>{
+      const rows=[];
+      for(const key of Object.keys(map)){
+        const selected=ev.filter(x=>x[field]===key);
+        const paid=tx.filter(t=>(field==='pack'?t.pack:route(t))===key);
+        const count=step=>sum(selected.filter(x=>x.step===step),'n');
+        if(!selected.length&&!paid.length)continue;
+        const totals=money(paid);
+        const amounts=[totals.rub?fmt(totals.rub,2)+' ₽':'',totals.stars?fmt(totals.stars)+' ★':''].filter(Boolean).join(' + ');
+        const has=selected.length>0;
+        const first=field==='pack'?[count('seen'),count('pick'),pct(count('pick'),count('seen'))]:[count('shown')];
+        const steps=[...first,count('attempt'),count('invoice'),pct(count('invoice'),count('attempt'))];
+        rows.push([map[key],...steps.map(n=>has?fmtCell(n):'—'),fmt(paid.length),amounts||'—']);
+      }
+      return dashTable([field==='pack'?'Товар':'Способ','Видели',...(field==='pack'?['Выбрали','Выбор / показ']:[]),'Попытки','Счета','Счёт / попытка','Оплаты','Оборот'],rows);
+    };
+    const fmtCell=v=>typeof v==='number'?fmt(v):v;
+    const errors=ev.filter(x=>Object.hasOwn(reasons,x.step)).sort((a,b)=>b.n-a.n);
+    const grouped=new Map();
+    for(const e of errors){
+      const k=[label(products,e.pack),label(methods,e.method),reasons[e.step]].join('|');
+      grouped.set(k,(grouped.get(k)||0)+e.n);
+    }
+    const breakdown=Array.from(grouped,([k,n])=>[...k.split('|'),n]).sort((a,b)=>b[3]-a[3]);
+    return table(products,'pack')+'<h3>Способы оплаты</h3>'+table(methods,'method')+
+      '<h3>Ошибки и отмены · '+fmt(sum(errors,'n'))+'</h3>'+dashTable(['Товар','Способ','Причина','События'],breakdown);
+  };
+  return dashCard('Воронка оплаты',
+    '<small>'+(since?'Первые события в выборке с '+esc(since)+' UTC.':'Новых событий пока нет.')+
+    ' Показы и выбор товара считаются один раз за день во вкладке. Попытки и полученные ссылки включают повторы. Оплаты по журналу включают бота и могут относиться к более ранним счетам. Карта и СБП — выбранный маршрут. Отказы банка без ответа провайдера не видны.</small>'+
+    '<details open><summary>Сегодня · UTC</summary>'+range(cut,cut+864e5)+'</details>'+
+    '<details><summary>За последние '+period+' полных дней</summary>'+range(cut-period*864e5,cut)+'</details>');
+}
 function dashDraw(chartOnly=false){
   const {days,orders,report,now}=overviewData;
   const cut=Math.floor(now/86400000)*86400000;
@@ -5872,6 +5958,7 @@ function dashDraw(chartOnly=false){
     cur.ds.forEach(d=>Object.entries(d[k]).forEach(([s,v])=>map.set(s,(map.get(s)||0)+v)));
     return [...map].sort((a,b)=>b[1]-a[1]).slice(0,10);
   };
+  if(!chartOnly)out+=checkoutPanel(overviewData.checkout,orders,cut);
   const costs=cur.ds.filter(d=>d.cost!=null);
   const funnel=(rows,base)=>dashBars(rows.map(([l,k])=>[l,n(k)]),n(base));
   out+='<div class="grid">'+
@@ -8444,7 +8531,7 @@ async function upSettle(env,id,charge,currency,amount,actor){
          (method IN ('rub','sbp') AND contract=? AND currency='RUB')) RETURNING *`,
     currency+':'+charge,Date.now(),id,currency,amount,String(actor),String(charge)).first();
   if(!r)return false;
-  await recordOrder(env,{tgid:r.owner,pack:'upgrade5',method:currency==='XTR'?'stars':'card',amount,currency,username:'',name:''})
+  await recordOrder(env,{tgid:r.owner,pack:'upgrade5',checkoutMethod:r.method,method:currency==='XTR'?'stars':'card',amount,currency,username:'',name:''})
    .catch(()=>console.warn('upgrade order log failed',id));
   return true;
 }

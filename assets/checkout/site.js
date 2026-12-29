@@ -2,6 +2,53 @@
 window.FRCheckout=(()=>{
  const $=id=>document.getElementById(id);
  const tr=(ru,en)=>lang()==='ru'?ru:en;
+ // Count exposure once per UTC day and tab. Invoice outcomes count attempts, including retries.
+ const counted=new Set(),watched=new Map();
+ let observer;
+ function track(pack,step,method=''){
+  try{
+   const token=getAccount()?.token;
+   if(!token)return;
+   if(['seen','pick','shown'].includes(step)){
+    const key=['fr-pay',new Date().toISOString().slice(0,10),pack,step,method].join(':');
+    if(counted.has(key))return;
+    try{if(sessionStorage.getItem(key))return;sessionStorage.setItem(key,'1')}catch{}
+    counted.add(key);
+   }
+   const payload=JSON.stringify({token,pack,step,method});
+   fetch(WORKER_URL+'/checkout-event',{method:'POST',body:payload,keepalive:true,credentials:'omit',redirect:'error'}).catch(()=>{});
+  }catch{}
+ }
+ function watch(node,pack,method=''){
+  try{
+   if(!window.IntersectionObserver)return;
+   if(!observer){
+    observer=new IntersectionObserver(entries=>{
+     for(const e of entries){
+      const el=e.target,meta=watched.get(el);
+      if(!meta||!el.isConnected){observer.unobserve(el);watched.delete(el);continue}
+      if(document.hidden||!e.isIntersecting||e.intersectionRatio<0.5)continue;
+      observer.unobserve(el);watched.delete(el);
+      for(const event of meta){
+       track(...event);
+       if(event[0]==='pro'&&!event[2])fmStep('pro_seen');
+      }
+      if(el.closest('#teaserUpsell,#tzBar'))fmStep('offer_seen');
+     }
+    },{threshold:0.5});
+    document.addEventListener('visibilitychange',()=>{
+     if(!document.hidden)for(const el of watched.keys()){observer.unobserve(el);observer.observe(el)}
+    });
+   }
+   for(const el of watched.keys())if(!el.isConnected){observer.unobserve(el);watched.delete(el)}
+   if(!watched.has(node))watched.set(node,[]);
+   watched.get(node).push([pack,method?'shown':'seen',method]);observer.observe(node);
+  }catch{}
+ }
+ function outcome(pack,m,d){
+  const code=d?.error;
+  track(pack,code==='price_changed'?'price':code==='auth'||code==='guest'?'access':code==='invoice'?'provider':code||!d?.link?'invalid':'invoice',m);
+ }
  function enable(){
   if($('frCheckoutStyles'))return;
   const css=document.createElement('link');
@@ -21,10 +68,10 @@ window.FRCheckout=(()=>{
   const cost=(id,m=shown)=>price(id,st.packs[id],m)+unit(m);
   const name=id=>id==='p1'?tr('Полный разбор','Full report'):tr(st.packs[id].label,st.packs[id].labelEn);
   function page(h,s=''){actions.replaceChildren();title.textContent=h;sub.textContent=s;$('paywall').scrollTop=0}
-  function plan(id,cls){if(st.packs[id])button(actions,name(id),cost(id),()=>choose(id),cls)}
+  function plan(id,cls){if(st.packs[id])watch(button(actions,name(id),cost(id),()=>choose(id),cls),id)}
   function more(){
    page(tr('Пакеты и Pro','Packs and Pro'));plan('p5','main');plan('p1','alt');
-   if(st.packs.pro)button(actions,tr('Pro · измерения и PDF','Pro · measurements and PDF'),cost('pro'),()=>choose('pro'),'alt');
+   if(st.packs.pro)watch(button(actions,tr('Pro · измерения и PDF','Pro · measurements and PDF'),cost('pro'),()=>choose('pro'),'alt'),'pro');
    if(window.FMPro&&lang()==='ru')button(actions,'Пример Pro','',proExampleFn()||home);
    button(actions,t('pwBack'),'',home)
   }
@@ -50,6 +97,7 @@ window.FRCheckout=(()=>{
    const sum=price(id,st.packs[id],m);
    const names={rub:tr('Картой','Card'),sbp:tr('СБП','SBP'),crypto:tr('Криптовалюта','Crypto'),stars:'Telegram Stars'};
    const b=button(actions,names[m],sum+(m==='stars'?' ★':' ₽'),b=>buy(id,b,m,sum),i?'alt':'main');
+   watch(b,id,m);
    const path={rub:'M3 5h18v14H3z M3 10h18 M7 15h3',sbp:'M3 8h17l-4-4 M21 16H4l4 4',stars:'M12 2l3 6.5 7 1-5 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5-5 7-1z',crypto:'M4 6h16v14H4z M4 6l13-4 M20 11h-6v4h6'}[m];
    b.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>')
   }
@@ -102,27 +150,35 @@ window.FRCheckout=(()=>{
    };timer=setInterval(tick,250);tick();
    const each=q.due%4===0 ? tr('По '+cash(q.due/4)+' за анализ. ',cash(q.due/4)+' each. ') : '';
    desc.textContent=each+tr('Уже оплачено ','Already paid ')+cash(q.paid)+tr(' из ',' of ')+cash(q.total)+tr(' за пакет из 5.',' for the 5-pack.');
-   pay(tr('Получить ещё 4','Get 4 more'),b=>{
-    b.remove();q.methods.forEach((m,i)=>pay(m==='stars'?'Telegram Stars':m==='rub'?tr('Картой','Card'):tr('СБП','SBP'),()=>request('buy',m,q.due),i?'alt':'main'))
-   },'main')
+   const extra=pay(tr('Получить ещё 4','Get 4 more'),b=>{
+    track('upgrade5','pick');b.remove();q.methods.forEach((m,i)=>watch(pay(m==='stars'?'Telegram Stars':m==='rub'?tr('Картой','Card'):tr('СБП','SBP'),()=>request('buy',m,q.due),i?'alt':'main'),'upgrade5',m))
+   },'main');watch(extra,'upgrade5')
   }
   function follow(link){
    if(!/^https:\/\//.test(link))return;
    const w=tgMini();
-   if(w&&w.openInvoice&&link.startsWith('https://t.me/'))w.openInvoice(link,refresh);
+   if(w&&w.openInvoice&&link.startsWith('https://t.me/'))w.openInvoice(link,status=>{if(['cancelled','failed'].includes(status))track('upgrade5',status,'stars');refresh()});
    else if(w&&w.openLink)w.openLink(link);
    else location.assign(link)
   }
   async function request(action,method,expectedAmount){
    if(busy||dead||getAccount()?.token!==token)return;
    busy=true;
+   let waiting=action==='buy';
+   if(waiting)track('upgrade5','attempt',method);
    try{
     const res=await fetch(WORKER_URL+'/upgrade5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,id,action,method,expectedAmount,lang:lang()})});
     const d=await res.json();if(dead||getAccount()?.token!==token)return;
+    if(waiting){
+     waiting=false;
+     if(!d.error&&!d.offer)track('upgrade5','expired',method);
+     else outcome('upgrade5',method,d.error?d:{link:d.offer?.method===method&&d.offer.link});
+    }
     if(d.error)throw Error(d.error);
     render(d.offer,d.serverNow);
     if(action==='buy'&&d.offer?.link&&d.offer.method===method)follow(d.offer.link)
    }catch{
+    if(waiting)track('upgrade5','network',method);
     if(!dead){clearInterval(timer);panel.replaceChildren();panel.hidden=false;button(panel,tr('Повторить проверку','Retry'),'',()=>request('open'),'alt')}
    }finally{busy=false}
   }
@@ -141,6 +197,7 @@ window.FRCheckout=(()=>{
   const bar=$('tzBar'),anchor=bar.querySelector('button');
   anchor.onclick=null;
   const direct=anchor.cloneNode(true);anchor.replaceWith(direct);direct.onclick=()=>openTeaserPaywall(true);
+  if(!st.credits&&!(st.unlimUntil>Date.now())){watch(cta,'p1');watch(direct,'p1')}
   fetchStatus(false).then(fresh=>{
    if(!fresh.packs||!cta.isConnected)return;
    const stars=fresh.methods.every(m=>m==='stars'),p=fresh.packs.p1;
@@ -149,5 +206,5 @@ window.FRCheckout=(()=>{
    cta.textContent=direct.textContent=text;
   }).catch(()=>{});
  }
- return {enable,plans,methods,open,clear,teaser};
+ return {enable,plans,methods,open,clear,teaser,track,watch,outcome};
 })();
