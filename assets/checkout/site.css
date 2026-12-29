@@ -42,3 +42,8 @@ body:has(#teaserUpsell:not(.hidden)) #potGuideBtn{display:block!important}
 #frDetails summary{color:#d8bf93;font:500 14px Onest;cursor:pointer;padding:14px}
 #frProDetails{max-width:440px;text-align:center;margin:auto;font:14px Onest}
 #frExtra h2{justify-content:space-between}#frExtra p{margin-bottom:10px}#frExtra button+button{margin-top:8px}
+.fr-pro-preview{margin-top:12px;padding-top:22px;border-top:1px solid #dec38f38;background:radial-gradient(ellipse at 12% 0%,#cda55d0d,transparent 60%)}
+.fr-pro-head{display:flex;align-items:center;gap:12px;color:#eaca92}
+.fr-pro-head svg{width:42px;flex:none}
+.fr-pro-head h3{margin:0;color:inherit;font:500 17px/1.4 Unbounded,Onest,sans-serif;letter-spacing:-.035em}
+.fr-pro-preview .link{margin-top:5px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:#dfbd8259}

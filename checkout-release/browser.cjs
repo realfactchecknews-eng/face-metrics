@@ -12,7 +12,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   let offer={id:'a',due:80,total:149,paid:69,currency:'RUB',state:'available',until:Date.now()+600000,methods:['rub','sbp']};
   await p.route('**/*',async r=>{
    const u=new URL(r.request().url()),path=u.pathname.slice(1)||'index.html';
-   if(u.hostname==='release.invalid'&&/^(index.html|app.js|pro.js|sharevideo.js|style.css|assets\/checkout\/[a-z0-9.\/-]+)$/.test(path))return r.fulfill({path});
+   if(u.hostname==='release.invalid'&&/^(assets\/demo-face.json|index.html|app.js|pro.js|sharevideo.js|style.css|assets\/checkout\/[a-z0-9.\/-]+)$/.test(path))return r.fulfill({path});
    if(u.pathname==='/checkout-event'){
     const event=JSON.parse(r.request().postData());
     events.push([event.pack,event.step,event.method].join(':'));
@@ -31,6 +31,23 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   const click=async selector=>p.locator(selector).first().click();
   await p.locator('#teaserUpsell .main').scrollIntoViewIfNeeded();
   await p.waitForTimeout(220);
+  const pro='#teaserUpsell .fr-pro-preview';
+  await p.locator(pro).evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  await p.waitForFunction(()=>document.querySelector('#tzBar').classList.contains('tz-bar-off'));
+  await p.waitForTimeout(350);
+  assert((await p.innerText(pro)).includes(String(PACKS.pro.lavaRub)));
+  assert(await p.locator(pro).evaluate(e=>e.scrollWidth<=e.clientWidth));
+  await click(pro+' .link');await p.waitForSelector('.fp-exnote');await click('.fp-x');
+  await p.waitForTimeout(450);
+  await click('#teaserUpsell > .link');await p.waitForSelector('#pwActions .alt');
+  assert.match(await p.innerText('#pwTitle'),/Пакеты и Pro/);
+  assert.match(await p.innerText('#pwActions'),/149/);
+  await click('#pwClose');await p.waitForTimeout(420);
+  await click(pro+' .alt');await p.waitForSelector('#pwActions svg');
+  assert(await p.evaluate(()=>_proWanted&&_proAfter&&_pwMode==='teaser'));
+  assert.match(await p.innerText('#pwActions'),new RegExp(String(PACKS.pro.lavaRub)));
+  await click('#pwClose');await p.waitForTimeout(420);
+  assert(await p.evaluate(()=>!_proWanted&&!_proAfter));
   await click('#teaserUpsell .main');await p.waitForSelector('#pwActions svg');
   assert.equal(await p.locator('#pwActions svg').count(),2);
   await click('#pwActions .link');assert.equal(await p.locator('#pwActions svg').count(),4);
@@ -49,7 +66,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   await click('#frExtra .main');await p.waitForTimeout(220);await click('#frExtra .alt');
   await p.waitForFunction(()=>document.querySelector('#frExtra h2')?.textContent.includes('Начислено'));
   await p.waitForTimeout(200);
-  for(const e of ['p1:seen:','p1:pick:','p1:attempt:rub','p1:provider:rub','pro:seen:','upgrade5:seen:','upgrade5:pick:','upgrade5:attempt:sbp']){
+  for(const e of ['p1:seen:','p1:pick:','p1:attempt:rub','p1:provider:rub','pro:seen:','pro:pick:','upgrade5:seen:','upgrade5:pick:','upgrade5:attempt:sbp']){
    assert.equal(events.filter(x=>x===e).length,1,JSON.stringify(events))
   }
   assert.deepEqual(errors,[]);console.log('PASS production UI',width);await p.close();

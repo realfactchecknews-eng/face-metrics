@@ -3238,7 +3238,7 @@ function openTeaserPaywall(direct) {
     body: JSON.stringify({ token: acc.token }),
   }).then(function(r){ return r.json(); }).then(function(st){
     if (st.error) return;
-    if (st.checkoutV2 && direct===true) showPaywall("pay", st, "teaser", true);
+    if (st.checkoutV2 && [true,"packs","pro"].includes(direct)) showPaywall("pay", st, "teaser", direct);
     else showPaywall("pay", st, "teaser");
   }).catch(function(){});
 }
@@ -5122,7 +5122,7 @@ function showPaywall(state, st, mode, direct) {
     // Шаг 2: способ оплаты для выбранного тарифа, у каждого — его точная цена.
     const checkoutUI=st?.checkoutV2 && window.FRCheckout;
     function sitePlans(teaser){
-      checkoutUI.plans({st,actions,title,sub,home,shown,avail,price:payPrice,teaser,
+      checkoutUI.plans({st,actions,title,sub,home,shown,avail,price:payPrice,teaser,openPacks:direct==="packs"||direct==="pro",
         choose:function(id){picked();if(id==="pro")fmStep("pro_pick");showMethods(id)},
         balance:function(){hidePaywall();runAfterGate()},guest:startTgLogin,paid:paidBtn});
     }
@@ -5247,7 +5247,10 @@ function showPaywall(state, st, mode, direct) {
     // Доплата до Pro с конца оплаченного разбора: сразу способы оплаты, без списка тарифов.
     function renderPro() { showMethods("pro"); paidBtn(); }
     var home = _pwMode === "teaser" ? renderTeaser : _pwMode === "pro" ? renderPro : renderList;
-    if(checkoutUI&&direct&&_pwMode==="teaser"&&!st.credits&&!(st.unlimUntil>Date.now())){picked();showMethods("p1")}
+    if(checkoutUI&&direct==="pro"&&_pwMode==="teaser"&&packs.pro&&window.FMPro){
+      picked();fmStep("pro_pick");showMethods("pro");
+    }
+    else if(checkoutUI&&direct===true&&_pwMode==="teaser"&&!st.credits&&!(st.unlimUntil>Date.now())){picked();showMethods("p1")}
     else home();
   }
 

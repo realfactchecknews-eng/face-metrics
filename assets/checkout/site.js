@@ -52,7 +52,7 @@ window.FRCheckout=(()=>{
  function enable(){
   if($('frCheckoutStyles'))return;
   const css=document.createElement('link');
-  css.rel='stylesheet';css.id='frCheckoutStyles';css.href='assets/checkout/site.css?v=1';
+  css.rel='stylesheet';css.id='frCheckoutStyles';css.href='assets/checkout/site.css?v=2';
   document.head.append(css);
   $('buyWallet').textContent=tr('Тарифы','Plans');
  }
@@ -62,7 +62,7 @@ window.FRCheckout=(()=>{
   if(amount){const strong=document.createElement('strong');strong.textContent=amount;b.append(strong)}
   b.onclick=()=>fn(b);parent.append(b);return b
  }
- function plans({st,actions,title,sub,home,shown,avail,price,choose,balance,guest,paid,teaser}){
+ function plans({st,actions,title,sub,home,shown,avail,price,choose,balance,guest,paid,teaser,openPacks}){
   enable();
   const unit=m=>m==='stars'?' ★':' ₽';
   const cost=(id,m=shown)=>price(id,st.packs[id],m)+unit(m);
@@ -71,10 +71,11 @@ window.FRCheckout=(()=>{
   function plan(id,cls){if(st.packs[id])watch(button(actions,name(id),cost(id),()=>choose(id),cls),id)}
   function more(){
    page(tr('Пакеты и Pro','Packs and Pro'));plan('p5','main');plan('p1','alt');
-   if(st.packs.pro)watch(button(actions,tr('Pro · измерения и PDF','Pro · measurements and PDF'),cost('pro'),()=>choose('pro'),'alt'),'pro');
-   if(window.FMPro&&lang()==='ru')button(actions,'Пример Pro','',proExampleFn()||home);
-   button(actions,t('pwBack'),'',home)
+   if(st.packs.pro&&window.FMPro)watch(button(actions,tr('Pro · измерения и PDF','Pro · measurements and PDF'),cost('pro'),()=>choose('pro'),'alt'),'pro');
+   if(st.packs.pro&&window.FMPro?.example&&lang()==='ru')button(actions,'Пример Pro','',proExampleFn());
+   button(actions,t('pwBack'),'',openPacks?()=>$('pwClose').click():home)
   }
+  if(teaser&&openPacks){more();return}
   if(teaser){
    page(tr('Полный разбор','Full report'),tr('Ещё 6 оценок с пояснениями и 8–9 личных рекомендаций','6 more scores with explanations and 8–9 tips'));
    if(st.credits||st.unlimUntil>Date.now())button(actions,tr('Открыть с баланса','Use balance'),st.unlimUntil>Date.now()?'∞':String(st.credits),balance,'main');
@@ -192,14 +193,37 @@ window.FRCheckout=(()=>{
   note.textContent=tr('Ещё 6 оценок с пояснениями и 8–9 личных рекомендаций','6 more scores with explanations and 8–9 tips');
   panel.append(head,note);
   const cta=button(panel,t('tzOpen'),'',()=>openTeaserPaywall(true),'main');
-  button(panel,tr('Пакеты и Pro','Packs and Pro'),'',()=>openTeaserPaywall(false));
+  button(panel,tr('Пакеты и Pro','Packs and Pro'),'',()=>openTeaserPaywall('packs'));
+  let proBuy;
+  function renderPro(data){
+   const pack=data.packs?.pro;
+   if(!window.FMPro||!pack||!data.methods?.length||data.proLeft>0){
+    proBuy?.parentElement.remove();proBuy=null;return;
+   }
+   const m=(tgMini()?['stars','rub','sbp','crypto']:['rub','sbp','stars','crypto']).find(k=>data.methods.includes(k));
+   if(!m)return;
+   const raw=m==='stars'?pack.stars:m==='crypto'?pack.rub:pack.lavaRub||pack.rub;
+   const price=offerPrice(raw,data.proPct||0,m)+(m==='stars'?' ★':' ₽');
+   if(proBuy){proBuy.querySelector('strong').textContent=price;return}
+   const box=document.createElement('section');box.className='fr-pro-preview';
+   box.innerHTML='<div class="fr-pro-head"><svg aria-hidden="true" viewBox="0 0 48 58" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M13 4h30v44H13z" opacity=".4"/><rect x="5" y="10" width="32" height="44" rx="3" fill="#201d17"/><path d="M11 26l3-8 7-3 7 3 3 8-3 9-7 5-7-5zM14 18l7 14 7-14M11 26h20M21 15v25M11 45h20M11 49h12"/></svg><h3></h3></div><p></p>';
+   box.querySelector('h3').textContent=tr('Pro-разбор','Pro report');
+   box.querySelector('p').textContent=tr('Полный разбор, 3D-модель лица, замеры пропорций и личный план в PDF.','Full report, 3D face model, measurements and a personal plan in PDF.');
+   panel.append(box);
+   proBuy=button(box,tr('Выбрать Pro','Choose Pro'),price,()=>openTeaserPaywall('pro'),'alt');
+   watch(proBuy,'pro');
+   if(FMPro.example&&lang()==='ru')button(box,'Посмотреть пример Pro','',proExampleFn());
+  }
+  renderPro(st);
   showTzBar(null);
+  tzWatchCard(panel);
   const bar=$('tzBar'),anchor=bar.querySelector('button');
   anchor.onclick=null;
   const direct=anchor.cloneNode(true);anchor.replaceWith(direct);direct.onclick=()=>openTeaserPaywall(true);
   if(!st.credits&&!(st.unlimUntil>Date.now())){watch(cta,'p1');watch(direct,'p1')}
   fetchStatus(false).then(fresh=>{
-   if(!fresh.packs||!cta.isConnected)return;
+   if(!fresh.packs||!cta.isConnected||!panel.contains(cta))return;
+   renderPro(fresh);
    const stars=fresh.methods.every(m=>m==='stars'),p=fresh.packs.p1;
    const n=offerPrice(stars?p.stars:p.lavaRub,fresh.creditPct?.p1,stars?'stars':'rub');
    const text=fresh.credits||fresh.unlimUntil>Date.now()?tr('Открыть с баланса','Use balance'):t('tzOpen')+' · '+n+(stars?' ★':' ₽');
