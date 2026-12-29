@@ -37,7 +37,25 @@
   $('#gap').textContent=d?'Разница между нижними границами — '+d.toFixed(1).replace('.',',')+' PSL':'Выбран один и тот же тир';
   $('#saved').textContent=''
  }
+ // Keep both columns readable. Without scripts both PNG links stay available.
+ const grid=$('#scores'),downloads=[...document.querySelectorAll('.tier-download')];
+ downloads.forEach((a,i)=>{
+  a.textContent='Скачать PNG ↓';
+  a.setAttribute('aria-label','Скачать PNG '+(i?'для девушек':'для парней'));
+ });
+ const headers=[...grid.querySelectorAll('thead th')].slice(1).map((th,i)=>{
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent=th.textContent;
+  button.setAttribute('aria-controls','scores lab');
+  button.onclick=()=>setMode(i);
+  th.replaceChildren(button);
+  return button;
+ });
  function setMode(f){
+  grid.dataset.active=f?'female':'male';
+  headers.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===f)));
+  downloads.forEach((a,k)=>a.hidden=k!==f);
   names=f?female:male;switches.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===f)));
   rows.forEach((row,i)=>{
    row.querySelector('.nm').firstChild.data=links[i].firstChild.data=names[i]+' ';

@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>PSL-тиры: Sub-3, LTN, MTN, HTN, Chadlite, Chad, Adam-lite, True Adam — шкала с looksmax.org | FaceRate</title>
+<title>PSL-тиры — что значат LTN, MTN, HTN и Chadlite | FaceRate</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
 <link rel="canonical" href="https://facerate.ru/psl-tiers.html" />
-<meta name="description" content="Классификация PSL-тиров по шкале 0–8, которую используют на looksmax.org: Sub-3, LTN, MTN, HTN, Chadlite, Chad, Adam-lite, True Adam. Диапазоны баллов и чем PSL отличается от Appeal." />
+<meta name="description" content="Как расшифровать тир в отчёте FaceRate, чем отличаются MTN и HTN, что означают Sub-3 и True Adam и почему PSL и Appeal могут расходиться." />
 <link rel="stylesheet" href="assets/article-fonts.css?v=1" />
 <style>
   :root { --accent:#c4a46b; }
@@ -20,10 +20,9 @@
   p { font-size:1.08rem; margin:12px 0; }
   .back { display:inline-block; margin-bottom:26px; font-size:0.95rem; }
   .note { border-left:2px solid var(--accent); padding:12px 18px; margin:24px 0; color:#aaa; background:rgba(196,164,107,0.05); font-size:1rem; }
-  .tier { display:flex; gap:14px; align-items:baseline; margin:10px 0; padding:12px 16px; border:1px solid #1c1c1c; border-radius:6px; }
-  .tier .n { color:var(--accent); font-size:1.15rem; min-width:150px; }
-  .tier .r { color:#777; font-size:0.85rem; min-width:90px; }
-  .tier .d { color:#cfcac4; font-size:1rem; }
+  .tier { padding:14px 0; border-top:1px solid #30291f; }
+  .tier h3 { margin:0; color:#e8d4a0; font-size:1.2rem; font-weight:500; }
+  .tier p { margin:3px 0; line-height:1.5; }
   .cta { display:block; text-align:center; margin:44px 0 10px; padding:20px; border:1px solid var(--accent); border-radius:8px; text-decoration:none; }
   .cta .m { color:#f0ece6; font-size:1.25rem; }
   .cta .s { color:#888; font-size:0.95rem; margin-top:4px; }
@@ -32,13 +31,15 @@
   table.cmp { width:100%; border-collapse:collapse; margin:14px 0; font-size:0.98rem; }
   table.cmp th, table.cmp td { text-align:left; padding:8px 10px; border-bottom:1px solid #1c1c1c; }
   table.cmp th { color:#888; font-weight:400; font-size:0.85rem; text-transform:uppercase; letter-spacing:0.05em; }
-  .src { font-size:0.85rem; color:#666; }
   @media (max-width: 640px) {
-    .tier { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; }
-    .tier .n, .tier .r { min-width:0; }
-    .tier .d { grid-column:1 / -1; }
     table.cmp td { overflow-wrap:anywhere; hyphens:auto; }
   }
+  h1 { line-height:1.16; margin-top:10px; }
+  .sub { color:#b8b0a5; line-height:1.5; margin-bottom:20px; }
+  .scores { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:18px 0 26px; padding:15px 18px; border:1px solid #55442b; border-radius:14px; background:linear-gradient(115deg,#231d14,#100f0e); color:#efd7a7; text-decoration:none; font-size:1.2rem; line-height:1.35; }
+  .scores small { display:block; font-size:1rem; color:#cfc5b5; margin-top:3px; }
+  .scores:is(:hover,:focus-visible) { border-color:var(--accent); }
+  @media(max-width:560px) { .wrap { padding:26px 17px 72px; } .back { margin-bottom:14px; } h1 { font-size:2rem; } }
 </style>
 <!-- Yandex.Metrika counter: тот же счётчик, что на главной, без вебвизора. Внутри
      iframe приложения (словарь открывается в нём) не считаем — это не отдельный визит. -->
@@ -59,38 +60,31 @@
 <div class="wrap">
   <a href="/" class="back">&larr; На главную</a>
   <p class="eye">FaceRate &middot; словарь луксмаксинга</p>
-  <h1>PSL-тиры: полная шкала от Sub-3 до True Adam</h1>
-  <p class="sub">Как балл PSL от 0 до 8 раскладывается на тиры. Шкала посажена на дата-шит луксмаксера с якорными лицами: 4.0 — ровно среднее, 5.3 — модельный уровень, 6.0 — уровень молодого Ди Каприо.</p>
+  <h1>Что означают PSL-тиры</h1>
+  <p class="sub">Тир — это название диапазона баллов. Например, если в отчёте стоит «4,0 · MTN», то 4,0 — оценка снимка, а MTN — название уровня.</p>
+  <a class="scores" href="tablica-luksmaksinga.html#scores"><span>Таблица луксмаксинга<small>Найди свой балл и сравни тиры для парней и девушек</small></span><span aria-hidden="true">→</span></a>
 
-  <p class="note">Наглядно, с долей людей в каждом тире и кривой «где ты»: <a href="tablica-luksmaksinga.html">таблица луксмаксинга</a>.</p>
+  <h2 id="normie">Как расшифровать LTN, MTN и HTN</h2>
+  <p>В этих сокращениях <i>tier</i> означает «уровень», а <i>normie</i> — форумное слово для обычной внешности. Первая буква показывает, о какой части среднего диапазона идёт речь.</p>
+  <div class="tier" id="ltn"><h3>LTN · Low-Tier Normie</h3><p>Нижняя часть среднего диапазона. В русскоязычных обсуждениях пишут «ЛТН».</p></div>
+  <div class="tier" id="mtn"><h3>MTN · Mid-Tier Normie</h3><p>Середина диапазона. В FaceRate сюда попадает и середина самой шкалы PSL.</p></div>
+  <div class="tier" id="htn"><h3>HTN · High-Tier Normie</h3><p>Верхняя часть среднего диапазона. Следующую ступень в мужской версии называют Chadlite.</p></div>
+  <p class="note">Почему вчера был MTN, а сегодня HTN? В FaceRate достаточно перейти с 4,5 на 4,6. Ракурс и свет могут сдвинуть оценку на одну десятую, и название сменится, хотя внешность осталась прежней.</p>
 
-  <h2>Зачем нужны тиры, если уже есть PSL-балл</h2>
-  <p>Сам по себе <a href="psl-shkala.html">PSL-балл</a> (0–8) — это просто число. Форумное сообщество навесило на диапазоны этого числа разговорные ярлыки — «тиры» — чтобы можно было быстро сказать «он Chad» или «я MTN», не проговаривая цифру.</p>
+  <h2 id="slang">Что значат Саб 3, Chadlite и Тру Адам</h2>
+  <div class="tier"><h3>Sub-3 · Саб 3</h3><p>Английское <i>sub</i> значит «ниже». Обычно так называют любой балл ниже трёх. В FaceRate нижняя часть этого диапазона вынесена отдельно под названием «Ниже 2,4».</p></div>
+  <div class="tier"><h3>Chadlite и Chad</h3><p>Чад — сленговое имя условного типажа. В названиях тиров <i>lite</i> означает ступень ниже. Поэтому Чадлайт находится между HTN и Чадом.</p></div>
+  <div class="tier"><h3>Adam-lite и True Adam</h3><p>Тру Адам — название верхней ступени в расширенной мужской шкале. Адам-лайт идёт перед ней. В коротких версиях обе ступени могут отсутствовать.</p></div>
+  <p>В женской версии FaceRate используются другие названия. Например, MTN соответствует MTB, а Chad — Stacy. <a href="tablica-luksmaksinga.html#cards">Скачать обе версии в PNG</a>.</p>
 
-  <h2>Шкала тиров</h2>
-  <div class="tier"><span class="n">Subhuman</span><span class="r">0–2.3 PSL</span><span class="d">Тяжёлые диспропорции или деформации лица.</span></div>
-  <div class="tier"><span class="n">Sub-3</span><span class="r">2.4–2.9 PSL</span><span class="d">Явно непривлекательное лицо, выраженная диспропорция.</span></div>
-  <div class="tier"><span class="n">LTN (Low-Tier Normie)</span><span class="r">3.0–3.5 PSL</span><span class="d">Ниже среднего: заметная слабость в одной-двух зонах лица.</span></div>
-  <div class="tier"><span class="n">MTN (Mid-Tier Normie)</span><span class="r">3.6–4.5 PSL</span><span class="d">Обычная внешность без выраженных сильных или слабых сторон. Здесь основная масса людей, ровно 4.0 — это среднее.</span></div>
-  <div class="tier"><span class="n">HTN (High-Tier Normie)</span><span class="r">4.6–5.2 PSL</span><span class="d">Привлекательный, заметно выделяется — примерно один из шести.</span></div>
-  <div class="tier"><span class="n">Chadlite</span><span class="r">5.3–5.7 PSL</span><span class="d">Модельный уровень: такого взяло бы агентство. Примерно один из 44.</span></div>
-  <div class="tier"><span class="n">Chad</span><span class="r">5.8–6.5 PSL</span><span class="d">Работающая топ-модель или актёр на пике формы — один из нескольких сотен и реже.</span></div>
-  <div class="tier"><span class="n">Adam-lite</span><span class="r">6.6–7.3 PSL</span><span class="d">Одни из самых красивых мужчин — единицы на десятки тысяч.</span></div>
-  <div class="tier"><span class="n">True Adam</span><span class="r">7.4–8 PSL</span><span class="d">Теоретический потолок шкалы — практически недостижимый эталон.</span></div>
-
-  <p class="src">Откуда границы: названия тиров — форумный жаргон looksmax.org, а цифры взяты из дата-шита луксмаксера, где шкала размечена по лицам с известным баллом (4.0 — среднее, 5.3 — модельный уровень). По этим же границам FaceRate подписывает тир в отчёте. ⚠️ Важно понимать: на самом looksmax.org реального единого стандарта нет — по факту сосуществуют несколько конкурирующих шкал (например, есть и версия, где границы тиров сдвинуты ниже и заканчиваются просто на «Chad» без Adam-ступеней), и форумчане сами регулярно путаются и спорят, какая правильная. Мы взяли разметку с якорными лицами, потому что её можно проверить, а не только обсуждать.</p>
-
-  <h2>PSL vs Appeal — в чём разница</h2>
-  <p>Это два разных, часто путаемых понятия:</p>
+  <h2 id="appeal">Чем PSL отличается от Appeal</h2>
   <table class="cmp">
-    <tr><th>PSL</th><th>Appeal</th></tr>
-    <tr><td>То, что считывается за первую секунду ещё до знакомства с человеком: костная структура, джоулайн, скулы, надбровье, пропорции лица — в основном заданные генетикой «жёсткие» параметры.</td>
-        <td>Эмоциональное/эстетическое впечатление от образа в целом — «вайб», стиль, ухоженность, харизма. Определяет, насколько лицо цепляет визуально даже при среднем PSL.</td></tr>
+    <tr><th scope="col">PSL</th><th scope="col">Appeal</th></tr>
+    <tr><td>Оценка черт и пропорций лица по конкретному фото.</td>
+        <td>Общее впечатление от образа, включая мимику, стиль и манеру держаться.</td></tr>
   </table>
-  <p>Отсюда следствие, которое любят повторять на форумах: у двух людей может быть одинаковый PSL, но тот, кто лучше одет, ухожен и подаёт себя увереннее — будет иметь заметно больше appeal. PSL — это в основном softmax-независимая база; appeal — то, что реально можно менять уходом, стилем и подачей.</p>
-
-  <h2>Стоит ли зацикливаться на своём тире</h2>
-  <p>Тиры — удобный жаргон для форумов, но плохой ориентир для повседневной жизни: они обнуляют всё, что не про голую геометрию — экспрессию, стиль, харизму, контекст конкретного человека, которому ты нравишься. Практическая польза — не в ярлыке, а в разборе по категориям: он показывает, где реально можно улучшить softmax-средствами (уход, грумминг, поза, вес), а что определено костной структурой и «проблемой» не является.</p>
+  <p>На портрете для документов и на живом кадре с улыбкой пропорции лица могут выглядеть почти одинаково, а впечатление от двух снимков будет разным.</p>
+  <p class="note">Названия тиров пришли из форумного сленга. Границы зависят от выбранной шкалы. Подробнее о том, <a href="psl-shkala.html">как читать балл PSL в FaceRate</a>.</p>
 
   <a href="/#analyze" class="cta">
     <div class="m">Узнать свой PSL-балл по фото →</div>

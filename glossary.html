@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>FaceRate — Луксмакс-словарь</title>
+<title>Словарь луксмаксинга — термины и сленг | FaceRate</title>
 <link rel="canonical" href="https://facerate.ru/glossary.html" />
 <link rel="alternate" hreflang="ru" href="https://facerate.ru/glossary.html" />
 <link rel="alternate" hreflang="en" href="https://facerate.ru/glossary-en.html" />
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-<meta name="description" content="Полный словарь терминов луксмаксинга и PSL: canthal tilt, hunter eyes, maxilla, gonial angle, mewing, softmax/hardmax и др." />
+<meta name="description" content="Что значат моггинг, мьюинг, hunter eyes, canthal tilt и другие термины луксмаксинга. Русские объяснения английских слов и сокращений из отчёта FaceRate." />
 <link rel="stylesheet" href="assets/article-fonts.css?v=1" />
 <style>
   :root { --accent:#c4a46b; }
@@ -24,13 +24,19 @@
   .term .en { color:#777; font-size:0.95rem; font-style:italic; }
   .term .d { font-size:1.05rem; color:#cfcac4; margin-top:2px; }
   .back { display:inline-block; margin-bottom:26px; font-size:0.95rem; }
-  .toc { columns:2; gap:24px; font-size:1rem; margin:0 0 10px; padding:0; list-style:none; }
-  .toc a { text-decoration:none; }
+  .toc { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; font-size:1rem; margin:0 0 10px; padding:0; list-style:none; }
+  .toc a { display:inline-block; padding:5px 0; text-underline-offset:4px; text-decoration-color:#55442b; }
   .note { border-left:2px solid var(--accent); padding:10px 18px; margin:22px 0; color:#aaa; background:rgba(196,164,107,0.05); font-size:1rem; }
   .cta { display:block; text-align:center; margin:44px 0 10px; padding:20px; border:1px solid var(--accent); border-radius:8px; text-decoration:none; }
   .cta .m { color:#f0ece6; font-size:1.25rem; }
   .cta .s { color:#888; font-size:0.95rem; margin-top:4px; }
-  @media (max-width:560px){ .toc{ columns:1; } }
+  @media (max-width:480px){ .toc{ column-gap:12px; } .toc a{ padding:9px 0; line-height:1.35; } }
+  h1 { line-height:1.16; margin-top:10px; }
+  .sub { color:#b8b0a5; line-height:1.5; margin-bottom:20px; }
+  .scores { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:18px 0 26px; padding:15px 18px; border:1px solid #55442b; border-radius:14px; background:linear-gradient(115deg,#231d14,#100f0e); color:#efd7a7; text-decoration:none; font-size:1.2rem; line-height:1.35; }
+  .scores small { display:block; font-size:1rem; color:#cfc5b5; margin-top:3px; }
+  .scores:is(:hover,:focus-visible) { border-color:var(--accent); }
+  @media(max-width:560px) { .wrap { padding:26px 17px 72px; } .back { margin-bottom:14px; } h1 { font-size:2rem; } }
 </style>
 <!-- Yandex.Metrika counter: тот же счётчик, что на главной, без вебвизора. Внутри
      iframe приложения (словарь открывается в нём) не считаем — это не отдельный визит. -->
@@ -51,30 +57,32 @@
 <div class="wrap">
   <a href="/" class="back">&larr; На главную</a>
   <p class="eye">FaceRate &middot; ascend &amp; forget</p>
-  <h1>Луксмакс-словарь</h1>
-  <p class="sub">Термины луксмаксинга, PSL-культуры и блекпилл-эстетики — простыми словами.</p>
-
-  <div class="note">Луксмаксинг (looksmaxxing) — осознанное улучшение внешности.
-  Делится на <b>softmax</b> (без операций: уход, груминг, стиль, вес, осанка) и
-  <b>hardmax</b> (косметология и хирургия). Термины ниже — то, чем оперирует
-  отчёт FaceRate. Всё это <b>эстетические ориентиры, а не приговор</b>.</div>
+  <h1>Словарь луксмаксинга</h1>
+  <p class="sub">Английские термины и сленг из разборов внешности простыми словами. Выбери тему, чтобы перейти к объяснениям.</p>
+  <nav aria-label="Темы словаря"><ul class="toc">
+    <li><a href="#general">Общие понятия</a></li>
+    <li><a href="#tiers">Тиры и сокращения</a></li>
+    <li><a href="#eyes">Глаза</a></li>
+    <li><a href="#midface">Мидфейс и скулы</a></li>
+    <li><a href="#jaw">Челюсть и подбородок</a></li>
+    <li><a href="#ratios">Пропорции и замеры</a></li>
+    <li><a href="#nose">Нос и губы</a></li>
+    <li><a href="#skin">Кожа и груминг</a></li>
+  </ul></nav>
 
   <h2 id="general">Общие понятия</h2>
-  <div class="term"><span class="t">PSL</span> <span class="en">PUAhate / Sluthate / Lookism</span><div class="d">Шкала оценки внешности от 0 до 8, названная по первым буквам трёх форумов. 4.0 — среднее лицо, 4.6 — привлекательное, 5.3 — модельный уровень, 6.0 — молодой Ди Каприо, 8 — теоретический идеал.</div></div>
-  <div class="term"><span class="t">Appeal</span><div class="d">В отличие от PSL (жёсткая костная структура), appeal — эмоциональное впечатление от образа целиком: стиль, ухоженность, харизма. Два человека с одинаковым PSL могут сильно отличаться по appeal.</div></div>
-  <div class="term"><span class="t">Looksmaxxing</span><div class="d">Совокупность действий для максимизации привлекательности: от ухода за кожей до хирургии.</div></div>
+  <div class="term"><span class="t">PSL</span> <span class="en">PUAhate / Sluthate / Lookism</span><div class="d">Сокращение от названий трёх форумов. В отчёте FaceRate так обозначен <a href="psl-shkala.html">балл за черты и пропорции лица</a>.</div></div>
+  <div class="term"><span class="t">Appeal</span><div class="d">Общее впечатление от человека. На него влияют мимика, стиль и манера держаться. <a href="psl-tiers.html#appeal">Чем Appeal отличается от PSL</a>.</div></div>
+  <div class="term"><span class="t">Луксмаксинг</span> <span class="en">Looksmaxxing</span><div class="d">Совокупность действий для максимизации привлекательности: от ухода за кожей до хирургии.</div></div>
   <div class="term"><span class="t">Softmax / Hardmax</span><div class="d">Softmax — улучшения без операций (стрижка, борода, кожа, вес, поза, фото-ракурсы). Hardmax — процедуры (импланты, ринопластика, ортогнатика, филлеры).</div></div>
-  <div class="term"><span class="t">Mewing</span><div class="d">Техника постоянного правильного положения языка у нёба. По теории сторонников — поддерживает развитие верхней челюсти и подчёркивает джоулайн. Научно спорно для взрослых, но термин в культуре базовый.</div></div>
-  <div class="term"><span class="t">Mogging / to mog</span><div class="d">«Затмевать» кого-то внешне, выигрывать рядом по привлекательности. «Он его моггает» = выглядит заметно лучше.</div></div>
+  <div class="term"><span class="t">Мьюинг</span> <span class="en">Mewing</span><div class="d">Техника постоянного правильного положения языка у нёба. По теории сторонников — поддерживает развитие верхней челюсти и подчёркивает джоулайн. Научно спорно для взрослых, но термин в культуре базовый.</div></div>
+  <div class="term"><span class="t">Моггинг</span> <span class="en">Mogging / to mog</span><div class="d">«Затмевать» кого-то внешне, выигрывать рядом по привлекательности. «Он его моггает» = выглядит заметно лучше.</div></div>
   <div class="term"><span class="t">Halo effect</span><div class="d">Гало-эффект: одна сильная черта (например глаза) заставляет воспринимать всё лицо привлекательнее.</div></div>
   <div class="term"><span class="t">Dimorphism</span> <span class="en">половой диморфизм</span><div class="d">Степень выраженности «мужских» (массивная челюсть, брови, скулы) или «женских» (мягкие черты, большие глаза) признаков.</div></div>
 
-  <h2 id="tiers">Градации привлекательности (PSL-шкала)</h2>
-  <p style="margin-top:-8px"><a href="psl-tiers.html">Все тиры с границами: Sub-3, LTN, MTN, HTN, Chadlite, Chad, Adam-lite, True Adam →</a></p>
-  <div class="term"><span class="t">0–2.9 — ниже среднего</span> <span class="en">Subhuman, Sub-3</span><div class="d">Выраженные диспропорции, которые «тянут» лицо вниз по шкале.</div></div>
-  <div class="term"><span class="t">3.0–4.5 — средний диапазон</span> <span class="en">LTN, MTN</span><div class="d">Внешность обычного человека. Здесь большинство, ровно 4.0 — середина.</div></div>
-  <div class="term"><span class="t">4.6–5.2 — выше среднего</span> <span class="en">HTN</span><div class="d">Привлекательное лицо, которое заметно выделяется: примерно один из шести.</div></div>
-  <div class="term"><span class="t">5.3–8 — модельный уровень</span> <span class="en">Chadlite → True Adam</span><div class="d">5.3 — такого взяло бы агентство, 6.0 — молодой Ди Каприо, 7.4 и выше — теоретический потолок.</div></div>
+  <h2 id="tiers">Тиры и сокращения</h2>
+  <div class="term"><span class="t">Тир</span> <span class="en">tier</span><div class="d">Уровень на шкале. Когда в обсуждении спрашивают «какой тир?», обычно хотят узнать название уровня, например MTN. <a href="psl-tiers.html#normie">Расшифровка LTN, MTN и HTN</a>.</div></div>
+  <a class="scores" href="tablica-luksmaksinga.html#scores"><span>Таблица луксмаксинга<small>Найди свой балл и сравни тиры для парней и девушек</small></span><span aria-hidden="true">→</span></a>
   <div class="term"><span class="t">Pretty boy / Masculine</span><div class="d">Два разных типа привлекательности: через мягкие, утончённые черты — либо через выраженную маскулинность (массивная челюсть, брови, скулы).</div></div>
 
   <h2 id="eyes">Глаза и периорбита</h2>

@@ -15,7 +15,7 @@
 <meta property="og:url" content="https://facerate.ru/tablica-luksmaksinga.html" />
 <link rel="stylesheet" href="assets/article-fonts.css?v=1" />
 <link rel="stylesheet" href="guide.css?v=6" />
-<link rel="stylesheet" href="assets/tiers/table.css?v=2" />
+<link rel="stylesheet" href="assets/tiers/table.css?v=3" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Что такое таблица луксмаксинга?", "acceptedAnswer": {"@type": "Answer", "text": "Это неофициальная шкала с названиями диапазонов баллов PSL. В FaceRate девять диапазонов от 0 до 8. Границы в других таблицах могут отличаться."}}, {"@type": "Question", "name": "Что значит Саб 3?", "acceptedAnswer": {"@type": "Answer", "text": "Саб 3 (Sub-3) буквально означает «ниже трёх». В подробной таблице FaceRate это 2,4–2,9. Для значений ниже 2,4 выделена отдельная строка."}}, {"@type": "Question", "name": "Что значит Тру Адам?", "acceptedAnswer": {"@type": "Answer", "text": "Тру Адам (True Adam) — название диапазона 7,4–8,0 в мужской таблице. В женском варианте здесь используется название True Eve."}}, {"@type": "Question", "name": "Чем отличается женская таблица луксмаксинга?", "acceptedAnswer": {"@type": "Answer", "text": "Вместо LTN, MTN и HTN часто пишут LTB, MTB и HTB. Буква B означает Becky. У верхних тиров встречаются названия Stacylite и Stacy. Для сравнения мы оставили те же границы PSL."}}, {"@type": "Question", "name": "Как узнать свой тир по фото?", "acceptedAnswer": {"@type": "Answer", "text": "Загрузи снимок анфас при ровном освещении. В бесплатном разборе через Telegram раз в неделю доступны балл PSL, тир, две категории и замеры. Освещение, ракурс и выражение лица могут изменить результат."}}]}</script>
 <!-- Yandex.Metrika counter: тот же счётчик, что на главной, без вебвизора. -->
 <script type="text/javascript">
@@ -36,9 +36,30 @@
   <a href="/" class="back">&larr; На главную</a>
   <p class="eye">FaceRate &middot; словарь луксмаксинга</p>
   <h1>Таблица луксмаксинга</h1>
-  <p class="sub">От Саб 3 до Тру Адама и Тру Евы — девять тиров на шкале PSL от 0 до 8. Сравни два уровня или скачай мужскую и женскую таблицы бесплатно.</p>
-  <nav class="tier-jumps" aria-label="Разделы таблицы"><a href="#scores">Баллы и тиры</a><a href="#cards">Скачать PNG ↓</a></nav>
+  <p class="sub">Тир — это диапазон баллов на шкале PSL от 0 до 8. Найди свой балл слева и сравни названия тиров для парней и девушек.</p>
+  <nav class="tier-jumps" aria-label="Таблицы в формате PNG">
+    <a class="tier-download" download href="assets/tiers/tablica-luksmaksinga-muzhskaya.png">Для парней · PNG ↓</a>
+    <a class="tier-download" download href="assets/tiers/tablica-luksmaksinga-zhenskaya.png">Для девушек · PNG ↓</a>
+    <a href="#cards">Обе таблицы</a>
+  </nav>
+  <table class="tier-grid" id="scores">
+    <caption>Мужская и женская таблица луксмаксинга по версии FaceRate</caption>
+    <thead><tr><th scope="col">Балл PSL</th><th scope="col">Парни</th><th scope="col">Девушки</th></tr></thead>
+    <tbody>
+        <tr><th scope="row">7,4–8,0</th><td>Тру Адам</td><td>Тру Ева</td></tr>
+        <tr><th scope="row">6,6–7,3</th><td>Adam-lite</td><td>Eve-lite</td></tr>
+        <tr><th scope="row">5,8–6,5</th><td>Chad</td><td>Stacy</td></tr>
+        <tr><th scope="row">5,3–5,7</th><td>Chadlite</td><td>Stacylite</td></tr>
+        <tr><th scope="row">4,6–5,2</th><td>HTN</td><td>HTB</td></tr>
+        <tr><th scope="row">3,6–4,5</th><td>MTN</td><td>MTB</td></tr>
+        <tr><th scope="row">3,0–3,5</th><td>LTN</td><td>LTB</td></tr>
+        <tr><th scope="row">2,4–2,9</th><td>Саб 3</td><td>Саб 3</td></tr>
+        <tr><th scope="row">0–2,3</th><td>Ниже 2,4</td><td>Ниже 2,4</td></tr>
+    </tbody>
+  </table>
+  <p class="tier-hint">Балл относится к конкретному фото. Ракурс и свет могут изменить результат.</p>
   <div id="lab" hidden>
+    <h2>Сравни два тира</h2>
     <div class="switch" role="group" aria-label="Названия тиров"><button aria-pressed="true">Мужская</button><button aria-pressed="false">Женская</button></div>
     <div class="pair"></div>
     <p id="gap" role="status"></p>
@@ -123,23 +144,8 @@
     </div>
   </div>
 
-  <h2 id="scores" class="rv">Мужская и женская таблица луксмаксинга</h2>
-  <p>Например, 4,0 PSL — это MTN в мужской таблице и MTB в женской. Сначала найди свой балл в левом столбце, затем посмотри название тира.</p>
-  <table class="tier-grid">
-    <caption>Диапазоны баллов по версии FaceRate</caption>
-    <thead><tr><th scope="col">Балл PSL</th><th scope="col">Мужская</th><th scope="col">Женская</th></tr></thead>
-    <tbody>
-        <tr><th scope="row">7,4–8,0</th><td>Тру Адам</td><td>Тру Ева</td></tr>
-        <tr><th scope="row">6,6–7,3</th><td>Adam-lite</td><td>Eve-lite</td></tr>
-        <tr><th scope="row">5,8–6,5</th><td>Chad</td><td>Stacy</td></tr>
-        <tr><th scope="row">5,3–5,7</th><td>Chadlite</td><td>Stacylite</td></tr>
-        <tr><th scope="row">4,6–5,2</th><td>HTN</td><td>HTB</td></tr>
-        <tr><th scope="row">3,6–4,5</th><td>MTN</td><td>MTB</td></tr>
-        <tr><th scope="row">3,0–3,5</th><td>LTN</td><td>LTB</td></tr>
-        <tr><th scope="row">2,4–2,9</th><td>Саб 3</td><td>Саб 3</td></tr>
-        <tr><th scope="row">0–2,3</th><td>Ниже 2,4</td><td>Ниже 2,4</td></tr>
-    </tbody>
-  </table>
+  <h2 class="rv">Как читать мужскую и женскую таблицы</h2>
+  <p>Например, 4,0 PSL соответствует MTN у парней и MTB у девушек. Границы диапазонов в обеих версиях FaceRate одинаковые.</p>
   <p>«Саб 3» (Sub-3) в широком смысле означает балл ниже трёх. В FaceRate значения ниже 2,4 выделены отдельно. ЛТН (LTN), МТН (MTN) и ХТН (HTN) — нижний, средний и верхний участки центральной части шкалы. Выше идут Чадлайт, Чад, Адам-лайт и Тру Адам.</p>
   <p class="rv">В разных сообществах границы отличаются. В этой версии мы сопоставили верхние уровни Chadlite и Stacylite, Chad и Stacy, Adam-lite и Eve-lite, Тру Адам и Тру Ева. Это условные пары для удобства сравнения.</p>
   <div class="note rv">Балл описывает конкретный снимок. Чтобы сравнить два фото, используй одинаковое освещение и расстояние до камеры. <a href="kak-sfotografirovatsya.html">Как подготовить снимок</a></div>
@@ -229,7 +235,7 @@
   document.getElementById("dist").hidden = false;
 })();
 </script>
-<script src="assets/tiers/table.js?v=2" defer></script>
+<script src="assets/tiers/table.js?v=3" defer></script>
 <script src="visit.js?v=1" data-art></script>
 </body>
 </html>
