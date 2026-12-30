@@ -52,7 +52,7 @@ window.FRCheckout=(()=>{
  function enable(){
   if($('frCheckoutStyles'))return;
   const css=document.createElement('link');
-  css.rel='stylesheet';css.id='frCheckoutStyles';css.href='assets/checkout/site.css?v=4';
+  css.rel='stylesheet';css.id='frCheckoutStyles';css.href='assets/checkout/site.css?v=5';
   document.head.append(css);
   $('buyWallet').textContent=tr('Тарифы','Plans');
  }
@@ -238,12 +238,93 @@ window.FRCheckout=(()=>{
   $('aiRecs').after(box);
   watch(buy,'pro')
  }
+ function sampleReport(){
+  const ru=lang()==='ru';
+  const dialog=document.createElement('dialog');dialog.id='frStandardSample';
+  dialog.setAttribute('aria-labelledby','frSampleTitle');
+  const add=(parent,tag,text)=>{
+   const el=document.createElement(tag);el.textContent=text;parent.append(el);return el
+  };
+  const top=add(dialog,'header','');
+  add(top,'b',tr('Пример полного разбора','Sample full report')).id='frSampleTitle';
+  const close=add(top,'button','×');close.type='button';close.setAttribute('aria-label',tr('Закрыть','Close'));close.onclick=()=>dialog.close();
+  add(dialog,'p',tr('Учебный пример на условных данных. Твой результат остаётся на странице.','Illustrative data. Your own result stays on the page.'));
+  const rows=ru?[
+   ['Гармония','Трети лица близки по высоте. Пропорции выглядят сбалансированно.'],
+   ['Джоулайн и скулы','Линия челюсти плавная, переход к скулам мягкий.'],
+   ['Маскулинность','Надбровные дуги и подбородок умеренно выражены.'],
+   ['Симметрия','Брови почти на одном уровне. Небольшой наклон головы влияет на сравнение.'],
+   ['Глаза','Тень от чёлки частично скрывает верхнее веко.'],
+   ['Губы','Нижняя губа чуть полнее верхней.'],
+   ['Нос','Основание носа по ширине близко к расстоянию между внутренними уголками глаз.'],
+   ['Уши','Уши прилегают к голове, контур почти скрыт волосами.']
+  ]:[
+   ['Harmony','The three facial thirds are similar in height.'],
+   ['Jawline and cheekbones','A soft jaw contour blends into the cheeks.'],
+   ['Masculinity','The brow ridge and chin are moderately defined.'],
+   ['Symmetry','The brows are nearly level. A slight tilt affects the comparison.'],
+   ['Eyes','The fringe casts a shadow over the upper lids.'],
+   ['Lips','The lower lip is slightly fuller.'],
+   ['Nose','The nose base is close in width to the space between the inner eye corners.'],
+   ['Ears','The ears sit close to the head and are partly covered by hair.']
+  ];
+  const scores=[5.4,4.7,5,5.6,4.8,5.2,5.2,5];
+  const overall=scoreFromValues({HARMONY:5.4,ANGULARITY:4.7,DIMORPHISM:5,SYMMETRY:5.6,EYES:4.8,MOUTH:5.2,NOSE:5.2,EARS:5});
+  add(dialog,'h3',overall.toFixed(1)+' / 8 PSL · '+pslTier(overall).label);
+  rows.forEach(([name,desc],i)=>{
+   const row=add(dialog,'section','');
+   add(row,'b',name+' · '+scores[i].toFixed(1)+'/10');add(row,'p',desc)
+  });
+  add(dialog,'h3',tr('Примеры советов','Selected tips'));
+  const tips=add(dialog,'ol','');
+  for(const tip of ru?[
+   'Попробуй уложить чёлку чуть в сторону. Так на веки попадёт больше света и станет видна линия бровей.',
+   'Сними второй кадр у окна с камерой на уровне глаз. Выровняй голову и сравни положение бровей на обоих фото.',
+   'Чтобы подчеркнуть плавный контур скул, повернись немного к боковому свету. Сравни с кадром при прямом освещении.'
+  ]:[
+   'Sweep the fringe to one side to let more light reach the eyelids and reveal the brows.',
+   'Try another shot by a window with the camera at eye level. Level your head and compare the brows.',
+   'Turn slightly toward side lighting to bring out the cheek contour. Compare with front lighting.'
+  ])add(tips,'li',tip);
+  button(dialog,tr('Вернуться к результату','Back to my result'),'',()=>dialog.close(),'alt');
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);dialog.showModal();
+ }
+ function insight(parsed,tip){
+  $('frInsight')?.remove();
+  if(!parsed?.pillars||!Number.isFinite(parsed.overall)||parsed.categories.length<2)return;
+  enable();
+  const box=document.createElement('section');box.id='frInsight';
+  const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;box.append(el);return el};
+  const best=parsed.categories.slice(0,2).sort((a,b)=>b.score-a.score)[0];
+  const tied=parsed.categories[0].score===parsed.categories[1].score;
+  add('small',!tied&&best.score>=5?tr('Сильная сторона','A strength'):tr('По этому снимку','In this photo'));
+  add('h3',tied?tr('Две равные оценки','Two equal scores'):best.label+' · '+best.score.toFixed(1)+'/10');
+  if(!tied&&best.text)add('p',best.text.replace(/^[-–— ]+/,''));
+  else add('p',tr('Гармония и контур лица оцениваются по шкале от 0 до 10.','Harmony and facial contours are scored on a scale of 0 to 10.'));
+  if(tip){
+   add('small',tr('Что попробовать','One thing to try'));
+   add('p',tip).className='fr-tip-text'
+  }
+  const details=add('details','');
+  const summary=document.createElement('summary');summary.textContent=tr('Как получился мой балл?','How is my score calculated?');
+  const explanation=document.createElement('p');
+  explanation.textContent=tr('PSL — оценка по этому фото от 0 до 8. Гармония даёт 32% итогового балла, контур лица и выраженность черт — по 20%, остальные особенности — 28%. Ракурс может влиять на результат.','PSL scores this photo from 0 to 8. Harmony accounts for 32%, facial contours and dimorphism for 20% each, and other features for 28%. Camera angle can affect the result.');
+  details.append(summary,explanation);
+  button(box,tr('Посмотреть пример разбора','View sample report'),'',sampleReport,'link');
+  $('pillarsBlock').before(box)
+ }
  function teaser(st){
   enable();const panel=$('teaserUpsell');panel.classList.add('fr-panel');panel.classList.remove('hidden');
   panel.replaceChildren();
   const head=document.createElement('h2'),note=document.createElement('p');
   head.textContent=tr('Полный разбор','Full report');
   note.textContent=tr('Ещё 6 оценок с пояснениями и 8–9 личных рекомендаций','6 more scores with explanations and 8–9 tips');
+  if($('frInsight')){
+   const pair=window._fmParsed.categories.slice(0,2);
+   const area=pair[0].score>=pair[1].score?tr('гармонии','harmony'):tr('контура лица','facial contours');
+   note.textContent=tr('В дополнение к оценке '+area+' открой ещё 6 категорий с пояснениями и все советы для этого фото.','Go beyond '+area+' with 6 more categories, explanations and the full set of tips for this photo.');
+  }
   panel.append(head,note);
   const cta=button(panel,t('tzOpen'),'',()=>openTeaserPaywall(true),'main');
   button(panel,tr('Пакеты и Pro','Packs and Pro'),'',()=>openTeaserPaywall('packs'));
@@ -280,5 +361,5 @@ window.FRCheckout=(()=>{
    cta.textContent=direct.textContent=text;
   }).catch(()=>{});
  }
- return {enable,plans,methods,open,clear,teaser,paidPro,track,watch,outcome};
+ return {enable,plans,methods,open,clear,insight,teaser,paidPro,track,watch,outcome};
 })();

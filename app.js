@@ -985,6 +985,7 @@ resetBtn.addEventListener("click", function() {
 // Полностью обнуляет блок результатов, чтобы при анализе нового фото
 // не оставалось старого PSL-балла, категорий и заполненного кольца.
 function clearReport() {
+  document.getElementById("frInsight")?.remove();
   document.getElementById("frProDetails")?.remove();
   window.FRCheckout?.clear();
   var aiReport = document.getElementById("aiReport");
@@ -2485,7 +2486,7 @@ async function callAI(metrics, shapeInfo) {
     if (images !== _resumeSent && cleanSideCanvas) images.push(oneToBase64(cleanSideCanvas));
     _resumeSent = null; _lastSent = images; _lastSentFor = frontImg;
     var acc = getAccount();
-    var body = JSON.stringify({ priceVersion: 1, prompt: prompt, images: images, token: acc ? acc.token : null, lang: lang(), stable: STABLE_SCORE, guestFree: freeGuestOn() });
+    var body = JSON.stringify({ priceVersion: 1, previewVersion: 1, prompt: prompt, images: images, token: acc ? acc.token : null, lang: lang(), stable: STABLE_SCORE, guestFree: freeGuestOn() });
     var netStart = Date.now(), netStage = "request";
     var res = await fetchAiOnce(body);
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -2506,7 +2507,7 @@ async function callAI(metrics, shapeInfo) {
     stopAIHUD();
     if (data.offerEndsAt) _fmOffer = { until: data.offerEndsAt, pct: data.offerPct || 0 };
     _upgradeReportId = data.upgradeId || null;
-    renderAIReport(reportText, false, !!data.teaser);
+    renderAIReport(reportText, false, !!data.teaser, data.freeTip);
     window.FRCheckout?.open(_upgradeReportId);
     aiReport.classList.remove("hidden");
     fmStep("result");
@@ -3080,7 +3081,8 @@ function renderPillars(parsed, isTeaser) {
   }, 250);
 }
 
-function renderAIReport(text, skipSideEffects, isTeaser) {
+function renderAIReport(text, skipSideEffects, isTeaser, freeTip) {
+  document.getElementById("frInsight")?.remove();
   var parsed  = parseAIReport(text);
   // Модель иногда возвращает шаблон с нулями вместо оценок — так она отказывается,
   // когда на фото нечего разбирать. Раньше это доезжало до экрана как честный 0.0/10
@@ -3175,7 +3177,7 @@ function renderAIReport(text, skipSideEffects, isTeaser) {
   // приводит к дублю (и пустой карточке, т.к. фото уже не в памяти после рефреша).
   if (parsed.overall !== null && !skipSideEffects) {
     playPing();
-    saveLastResult(parsed.overall, text, isTeaser);
+    saveLastResult(parsed.overall, text, isTeaser, freeTip);
     autoSendTgCard();
   }
   if (parsed.overall !== null) {
@@ -3193,7 +3195,12 @@ function renderAIReport(text, skipSideEffects, isTeaser) {
   // Бесплатный тир получает урезанный отчёт (2 из 8 категорий, без рекомендаций) —
   // показываем карточку с призывом купить полный разбор вместо оставшихся категорий.
   window._fmTeaser = !!isTeaser; // для share-карточки (замочек на балле)
-  if (isTeaser) showTeaserUpsell(); else hideTeaserUpsell();
+  if (isTeaser) {
+    if(typeof freeTip==="string"){
+      try { window.FRCheckout?.insight?.(parsed,freeTip); } catch(e) { console.warn("Preview unavailable"); }
+    }
+    showTeaserUpsell();
+  } else hideTeaserUpsell();
 }
 
 // Оффер с экрана результата: сервер включает его после бесплатного разбора (не чаще раза
@@ -3375,10 +3382,10 @@ function playPing() {
 function isCurrentReport(text) { return pillarsFromText(text) !== null; }
 
 var _upgradeReportId = null;
-function saveLastResult(overall, reportText, teaser) {
+function saveLastResult(overall, reportText, teaser, freeTip) {
   try {
     // scale: 8 — результат уже по PSL 0-8. У старых записей поля нет, они были из 10.
-    var entry = { upgradeId: _upgradeReportId, score: overall, scale: PSL_MAX, date: Date.now(), report: reportText || "", teaser: !!teaser };
+    var entry = { freeTip: teaser ? freeTip : undefined, upgradeId: _upgradeReportId, score: overall, scale: PSL_MAX, date: Date.now(), report: reportText || "", teaser: !!teaser };
     localStorage.setItem("fm-last", JSON.stringify(entry));
     localStorage.setItem("fm-view", "analysis");
     var hist = JSON.parse(localStorage.getItem("fm-history") || "[]");
@@ -3424,7 +3431,7 @@ function saveLastResult(overall, reportText, teaser) {
   resultsDiv.classList.remove("hidden");
   var aiReport = document.getElementById("aiReport");
   if (aiReport) aiReport.classList.remove("hidden");
-  renderAIReport(last.report, true, !!last.teaser);
+  renderAIReport(last.report, true, !!last.teaser, last.freeTip);
   if(last.upgradeId)window.FRCheckout?.open(last.upgradeId);
   var sb = document.getElementById("shareBtn");
   if (sb) sb.classList.remove("hidden");

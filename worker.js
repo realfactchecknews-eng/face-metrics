@@ -315,6 +315,71 @@ function teaserCut(text) {
   return out.join('\n').trim();
 }
 
+// Pick a single practical suggestion from the same full report. Never send its other lines.
+function freePhotoTip(report) {
+  const section = String(report || '').split(/^[ \t*_]*РЕКОМЕНДАЦИИ[ \t*_]*:/im)[1];
+  if (!section) return '';
+  for (const line of section.split('\n')) {
+    const m = line.match(/^[ \t]*\d+[.)]\s*[*_]*(?:softmax|софтмакс)[*_]*\s*:\s*[*_]*\s*(.{28,340})$/i);
+    if (!m) continue;
+    const tip = m[1].trim().replace(/\*+$/,'');
+    if (/\d+[.)]\s+[A-Za-zА-Яа-я]|hardmax|хардмакс|https?:|[<>]|\d+[.)]\s*(?:softmax|софтмакс)|операци|инъек|филлер|похуд|сброс|лишн.{0,8}вес|сни[жз].{0,8}вес|жир|кг|пластик|ботокс|диет|худеть|отопласт|diet|surg|lose weight|fat loss|botox|препарат|хирург|surgery|inject|filler|weight loss/i.test(tip)) continue;
+    if (/волос|стриж|уклад|прич[её]с|бород|щетин|бров|ракурс|камер|освещ|фото|ч[её]лк|hair|beard|stubble|brow|angle|light|photo|camera/i.test(tip)) return tip;
+  }
+  return '';
+}
+
+const TIP_PREFIX = 'ab:tip1:';
+async function tipKey(id) {
+  return priceKey(TIP_PREFIX + String(id));
+}
+async function previewFields(env,id,key,full) {
+  try {
+    const hash=await tipKey(id);
+    const arm=parseInt(hash[0],16)<8?'A':'B';
+    const name=TIP_PREFIX+hash;
+    const freeTip=arm==='B' ? (full ? freePhotoTip(full) : await cachedFreeTip(env,key)) : '';
+    if(!await env.RATE_LIMIT.get(name)){
+      const metadata={arm,ts:Date.now(),tip:!!freeTip};
+      await env.RATE_LIMIT.put(name,'1',{expirationTtl:90*86400,metadata});
+    }
+    return arm==='B'?{freeTip}:{};
+  } catch { return {}; }
+}
+
+// Link confirmed orders at report time only. Enrollment never changes the payment path.
+async function tipReport(env,now) {
+  const keys=(await listAll(env,TIP_PREFIX)).keys;
+  const cohort=new Map(keys.filter(k=>k.metadata?.ts<=now).map(k=>[k.name.slice(TIP_PREFIX.length),k.metadata]));
+  const first=Math.min(now,...Array.from(cohort.values(),m=>m.ts));
+  const orders=cohort.size?await getList(env,'translog'):[];
+  if(orders.length>=3000 && orders[orders.length-1].ts>first)throw Error('short log');
+  const relevant=orders.filter(t=>t.ts>=first && t.ts<=now);
+  const hashes=new Map(await Promise.all([...new Set(relevant.map(t=>String(t.tgid)))].map(async id=>[id,await tipKey(id)])));
+  const seen=new Set();
+  for(const order of relevant){
+    const row=cohort.get(hashes.get(String(order.tgid)));
+    if(!row||order.ts<row.ts||order.ts>=row.ts+WEEK_MS)continue;
+    if(order.id && seen.has(order.id))continue;
+    if(order.id)seen.add(order.id);
+    row.orders=(row.orders||0)+1;
+    if(order.currency==='RUB'||order.currency==='XTR')row[order.currency]=(row[order.currency]||0)+Number(order.amount);
+  }
+  return ['A','B'].map(arm=>{
+    const all=Array.from(cohort.values()).filter(m=>m.arm===arm);
+    const mature=all.filter(m=>m.ts+WEEK_MS<=now);
+    const sum=k=>mature.reduce((s,m)=>s+(m[k]||0),0);
+    return {arm,n:all.length,tips:all.filter(m=>m.tip).length,early:all.filter(m=>m.orders).length,
+      mature:mature.length,buyers:mature.filter(m=>m.orders).length,orders:sum('orders'),rub:sum('RUB'),stars:sum('XTR')};
+  });
+}
+
+async function cachedFreeTip(env,key) {
+  try {
+    return freePhotoTip(await env.RATE_LIMIT.get(key.replace(/:t$/, ':f')));
+  } catch { return ''; }
+}
+
 async function photoCacheKey(tgid, imgs, lang, isTeaser) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(imgs.join('|')));
   const hex = [...new Uint8Array(buf)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -551,6 +616,7 @@ async function analyze(request, env, ctx) {
   const cacheKey = !isMeasure && !body.compare && imgs.length
     ? await photoCacheKey(tgid, imgs, body.lang, isTeaser) + (isPro ? ':pro' : '')
     : null;
+  const preview = isTeaser && !isGuestId(tgid) && body.previewVersion === 1 && !body.compare && !isMeasure && !isPro;
   if (cacheKey) {
     const hit = await env.RATE_LIMIT.get(cacheKey);
     // Pro этого фото уже оплачен и собран — открыть заново бесплатно (сайт фото не хранит, PDF качают сразу).
@@ -565,6 +631,7 @@ async function analyze(request, env, ctx) {
         text: hit, mode: 'cached', cached: true, teaser: isTeaser,
         offerEndsAt: isTeaser ? await startResultOffer(env, tgid, body.priceVersion) : 0, offerPct: RESULT_OFFER_PCT,
         upgradeId:q.upgradeId, creditsLeft: paid.creditsLeft, freeLeft: Math.max(0, paid.freeLeft),
+        ...(preview ? await previewFields(env,tgid,cacheKey) : {}),
         subscribed, cashback: paid.cashback,
       });
     }
@@ -837,7 +904,7 @@ async function analyze(request, env, ctx) {
   const offerEndsAt = isTeaser ? await startResultOffer(env, tgid, body.priceVersion) : 0;
   // Cache hits return earlier. Counting must never delay or fail the report.
   if (!isMeasure && !body.compare && env.CHECKOUT_DB && ctx) ctx.waitUntil(countReport(env, data.choices[0].message.content));
-  return json({ text, mode, upgradeId:q.upgradeId, teaser: isTeaser, creditsLeft, freeLeft, subscribed, cashback, rates, offerEndsAt, offerPct: RESULT_OFFER_PCT });
+  return json({ text, mode, upgradeId:q.upgradeId, ...(preview ? await previewFields(env,tgid,cacheKey,data.choices[0].message.content) : {}), teaser: isTeaser, creditsLeft, freeLeft, subscribed, cashback, rates, offerEndsAt, offerPct: RESULT_OFFER_PCT });
 }
 
 // Оценка каждого лица дуэли отдельно: один запрос — одна фотография. Ошибка одного
@@ -5697,8 +5764,8 @@ async function adminStatsData(request, env) {
   const privateJSON = data => Response.json(data, { headers:{'Cache-Control':'private, no-store'} });
   if (body.view === 'overview') {
     const now=Date.now();
-    const [days,checkout,report]=await Promise.all([dashboardDays(env,now),checkoutReport(env,now),priceReport(env).catch(()=>'Отчёт временно недоступен')]);
-    return privateJSON({days,checkout,report,now});
+    const [days,checkout,report,tipTest]=await Promise.all([dashboardDays(env,now),checkoutReport(env,now),priceReport(env).catch(()=>'Отчёт временно недоступен'),tipReport(env,now).catch(()=>null)]);
+    return privateJSON({days,checkout,report,tipTest,now});
   }
   if (body.view === 'yandex') {
     const period=[7,14,28].includes(body.days)?body.days:7;
@@ -5871,6 +5938,14 @@ function money(tx){
   const users=new Set(tx.map(t=>String(t.tgid))).size;
   return {rub:sum(rub,'amount'),stars:sum(tx.filter(t=>t.currency==='XTR'),'amount'),orders:tx.length,users,check:rub.length?sum(rub,'amount')/rub.length:null};
 }
+function tipPanel(data){
+  const title='A/B · Бесплатный результат';
+  if(!data)return dashCard(title,'<small>Статистика теста временно недоступна.</small>');
+  return dashCard(title,'<small>A — прежний экран. B — разбор балла, совет при наличии и пример. Участник учитывается один раз при первой выдаче результата. Все даты вне фильтра.</small>'+
+    dashTable(['Вариант','Участники','С советом','Купили за 7 дней¹'],data.map(x=>[x.arm,fmt(x.n),x.arm==='A'?'—':fmt(x.tips),fmt(x.early)]))+
+    '<small>¹ Предварительно, включая неполные периоды. Ниже только участники, у которых прошло 7 суток. Учитываются покупки на том же аккаунте за эти 7 суток.</small>'+
+    dashTable(['Вариант','Полные 7 дней','Покупатели','Конверсия','Оплаты','₽ / чел.','★ / чел.'],data.map(x=>[x.arm,fmt(x.mature),fmt(x.buyers),x.mature?pct(x.buyers,x.mature):'—',fmt(x.orders),x.mature?fmt(x.rub/x.mature,2):'—',x.mature?fmt(x.stars/x.mature,2):'—'])));
+}
 function checkoutPanel(data,orders,cut){
   if(!data)return dashCard('Воронка оплаты','<small>События временно недоступны. Журнал покупок работает отдельно.</small>');
   const products={p1:'1 анализ',p5:'5 анализов',upgrade5:'Доплата до 5',pro:'Pro',h1:'Час',d1:'Сутки',m1:'Месяц',guide:'Ведение',gpdf:'PDF'};
@@ -5958,7 +6033,7 @@ function dashDraw(chartOnly=false){
     cur.ds.forEach(d=>Object.entries(d[k]).forEach(([s,v])=>map.set(s,(map.get(s)||0)+v)));
     return [...map].sort((a,b)=>b[1]-a[1]).slice(0,10);
   };
-  if(!chartOnly)out+=checkoutPanel(overviewData.checkout,orders,cut);
+  if(!chartOnly)out+=tipPanel(overviewData.tipTest)+checkoutPanel(overviewData.checkout,orders,cut);
   const costs=cur.ds.filter(d=>d.cost!=null);
   const funnel=(rows,base)=>dashBars(rows.map(([l,k])=>[l,n(k)]),n(base));
   out+='<div class="grid">'+

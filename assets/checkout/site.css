@@ -61,3 +61,20 @@ body:has(#teaserUpsell:not(.hidden)) #potGuideBtn{display:block!important}
 .main .fr-benefit{color:#493619}
 .fr-up-cost{display:grid;gap:3px;margin:14px 0 16px;padding:12px 0;border-block:1px solid #e8c38830;font-size:13px;color:#cabfae}
 .fr-up-cost b{font-size:15px;color:#f2d5a3;font-weight:600}
+#frInsight,#frStandardSample{box-sizing:border-box;width:min(100%,620px);border:1px solid #554832;border-radius:22px;background:radial-gradient(ellipse at 12% 0%,#282117,transparent 52%),#111110;color:#f5eee2;font:400 15px/1.53 Onest,sans-serif;text-align:left;overflow-wrap:anywhere;--tip-pad:clamp(16px,5vw,26px)}
+#frInsight{margin:18px auto;padding:var(--tip-pad) var(--tip-pad) 10px}
+#frInsight small{display:block;color:#ddc18d;font:600 11px/1.4 Onest,sans-serif;text-transform:uppercase;letter-spacing:.14em}
+#frInsight h3,#frStandardSample h3{margin:8px 0;color:#f5eee2;font:500 clamp(15px,4vw,19px)/1.4 Unbounded,Onest,sans-serif;letter-spacing:-.03em}
+#frInsight p,#frStandardSample p{font:inherit;margin:6px 0 16px;color:#d4cbba}
+#frInsight .fr-tip-text{color:#f5eee2}
+#frInsight summary{cursor:pointer;padding:12px 0;font-weight:500;border-top:1px solid #e8c38830;color:#ead0a3;font-size:14px}
+#frInsight .link{font-size:14px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:#dfbd8259}
+#frStandardSample{position:fixed;inset:0;margin:auto;width:min(94vw,520px);max-height:82dvh;padding:0 var(--tip-pad) var(--tip-pad);overscroll-behavior:contain}
+#frStandardSample::backdrop{background:#000c}
+#frStandardSample header{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:#171510;border-bottom:1px solid #554832;padding:8px var(--tip-pad);margin:0 calc(-1 * var(--tip-pad)) 16px;color:#edce97}
+#frStandardSample header button{font:24px Onest;cursor:pointer;background:none;border:0;color:inherit;width:44px;height:44px}
+#frStandardSample section{padding-top:12px;border-top:1px solid #e8c38830}
+#frStandardSample ol{padding-left:22px}
+#frStandardSample li{margin-bottom:10px}
+#frStandardSample li::marker{color:#ddc18d}
+@media(prefers-reduced-motion:no-preference){#frInsight,#frStandardSample[open]{animation:frShow .35s both}}
