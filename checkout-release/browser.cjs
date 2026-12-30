@@ -42,6 +42,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   await click('#teaserUpsell > .link');await p.waitForSelector('#pwActions .alt');
   assert.match(await p.innerText('#pwTitle'),/Пакеты и Pro/);
   assert.match(await p.innerText('#pwActions'),/149/);
+  const five='#pwActions .fr-plan:has(.fr-rate)';
+  await p.waitForTimeout(450);
+  assert.match(await p.innerText(five),/29,80\s*₽/);
+  assert(await p.locator(five).evaluate(b=>b.scrollWidth<=b.clientWidth));
+  await click(five);await p.waitForSelector('#pwActions svg');
+  assert.match(await p.innerText('#pwActions .main'),/149/);
+  await p.waitForTimeout(220);
   await click('#pwClose');await p.waitForTimeout(420);
   await click(pro+' .alt');await p.waitForSelector('#pwActions svg');
   assert(await p.evaluate(()=>_proWanted&&_proAfter&&_pwMode==='teaser'));
@@ -59,6 +66,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   await p.waitForTimeout(250);
   await p.evaluate(()=>{hidePaywall();jumpToAnalysis();for(const id of ['results','analysisView','aiReport'])document.getElementById(id).classList.remove('hidden');FRCheckout.open('a')});
   await p.waitForTimeout(500);
+  assert.match(await p.innerText('#frExtra time'),/^09:5[0-9]$/);
   const copy=await p.innerText('#frExtra');
   assert.match(copy,/20\s*₽/);assert.match(copy,/69\s*₽/);assert.match(copy,/149\s*₽/);assert.match(copy,/80\s*₽/);
   assert(await p.locator('#frExtra').evaluate(e=>e.scrollWidth<=e.clientWidth));
@@ -66,9 +74,19 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   await click('#frExtra .main');await p.waitForTimeout(220);await click('#frExtra .alt');
   await p.waitForFunction(()=>document.querySelector('#frExtra h2')?.textContent.includes('Начислено'));
   await p.waitForTimeout(200);
-  for(const e of ['p1:seen:','p1:pick:','p1:attempt:rub','p1:provider:rub','pro:seen:','pro:pick:','upgrade5:seen:','upgrade5:pick:','upgrade5:attempt:sbp']){
+  for(const e of ['p1:seen:','p1:pick:','p1:attempt:rub','p1:provider:rub','p5:pick:','pro:seen:','pro:pick:','upgrade5:seen:','upgrade5:pick:','upgrade5:attempt:sbp']){
    assert.equal(events.filter(x=>x===e).length,1,JSON.stringify(events))
   }
+  await p.evaluate(s=>{showPaywall('pay',{...s,methods:['stars'],creditPct:{p5:20}},'teaser','packs')},st);
+  assert.match(await p.innerText(five),/23,80\s*★/);
+  await p.evaluate(()=>hidePaywall());await p.waitForTimeout(420);
+  offer={...offer,paid:69,total:119,due:50,state:'available',until:Date.now()+60000};
+  await p.evaluate(()=>FRCheckout.open('a'));await p.waitForSelector('#frExtra .fr-up-cost');
+  assert.match(await p.innerText('#frExtra'),/12,50\s*₽/);
+  offer={...offer,currency:'XTR',methods:['stars'],until:Date.now()+1500};
+  await p.evaluate(()=>FRCheckout.open('a'));await p.waitForSelector('#frExtra .fr-up-cost');
+  assert.match(await p.innerText('#frExtra'),/12,50\s*★/);
+  await p.waitForSelector('#frExtra',{state:'detached'});
   assert.deepEqual(errors,[]);console.log('PASS production UI',width);await p.close();
  }
  }finally{await b.close()}

@@ -52,7 +52,7 @@ window.FRCheckout=(()=>{
  function enable(){
   if($('frCheckoutStyles'))return;
   const css=document.createElement('link');
-  css.rel='stylesheet';css.id='frCheckoutStyles';css.href='assets/checkout/site.css?v=2';
+  css.rel='stylesheet';css.id='frCheckoutStyles';css.href='assets/checkout/site.css?v=3';
   document.head.append(css);
   $('buyWallet').textContent=tr('Тарифы','Plans');
  }
@@ -62,13 +62,37 @@ window.FRCheckout=(()=>{
   if(amount){const strong=document.createElement('strong');strong.textContent=amount;b.append(strong)}
   b.onclick=()=>fn(b);parent.append(b);return b
  }
+ function perAnalysis(total,count,unit){
+  const n=total/count;
+  const amount=n.toLocaleString(lang()==='ru'?'ru-RU':'en-US',{minimumFractionDigits:Number.isInteger(n)?0:2,maximumFractionDigits:2})+unit;
+  return tr('По '+amount+' за анализ',amount+' per analysis')
+ }
  function plans({st,actions,title,sub,home,shown,avail,price,choose,balance,guest,paid,teaser,openPacks}){
   enable();
   const unit=m=>m==='stars'?' ★':' ₽';
   const cost=(id,m=shown)=>price(id,st.packs[id],m)+unit(m);
   const name=id=>id==='p1'?tr('Полный разбор','Full report'):tr(st.packs[id].label,st.packs[id].labelEn);
   function page(h,s=''){actions.replaceChildren();title.textContent=h;sub.textContent=s;$('paywall').scrollTop=0}
-  function plan(id,cls){if(st.packs[id])watch(button(actions,name(id),cost(id),()=>choose(id),cls),id)}
+  function plan(id,cls){
+   if(!st.packs[id])return;
+   const b=button(actions,name(id),cost(id),()=>choose(id),cls);
+   if(id==='p5'||(id==='p1'&&(!teaser||openPacks))){
+    b.classList.add('fr-plan');
+    const copy=document.createElement('span');
+    copy.append(b.firstChild);b.prepend(copy);
+    if(id==='p5'){
+     const rate=document.createElement('span');rate.className='fr-rate';
+     rate.textContent=perAnalysis(price(id,st.packs[id],shown),5,unit(shown));
+     b.append(rate)
+    }
+    const note=document.createElement('span');note.className='fr-benefit';
+    note.textContent=id==='p5'
+     ?tr('Попробуй разные ракурсы и причёски. Выбери свой лучший снимок.','Try different angles and hairstyles. Pick your favorite photo.')
+     :tr('Оценки по 8 категориям и советы для одного фото.','Scores in 8 categories and tips for one photo.');
+    b.append(note)
+   }
+   watch(b,id)
+  }
   function more(){
    page(tr('Пакеты и Pro','Packs and Pro'));plan('p5','main');plan('p1','alt');
    if(st.packs.pro&&window.FMPro)watch(button(actions,tr('Pro · измерения и PDF','Pro · measurements and PDF'),cost('pro'),()=>choose('pro'),'alt'),'pro');
@@ -143,15 +167,19 @@ window.FRCheckout=(()=>{
     if(!document.hidden)poll=setTimeout(refresh,10000);return
    }
    const end=performance.now()+q.until-now;
-   const time=document.createElement('time');h.append(time);
+   const time=document.createElement('time');time.className='fr-time';h.append(time);
    const tick=()=>{
     const n=Math.ceil((end-performance.now())/1000);
     if(n<=0){clearInterval(timer);if(!busy)clear();return}
     time.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
    };timer=setInterval(tick,250);tick();
-   const each=q.due%4===0 ? tr('По '+cash(q.due/4)+' за анализ. ',cash(q.due/4)+' each. ') : '';
-   desc.textContent=each+tr('Уже оплачено ','Already paid ')+cash(q.paid)+tr(' из ',' of ')+cash(q.total)+tr(' за пакет из 5.',' for the 5-pack.');
-   const extra=pay(tr('Получить ещё 4','Get 4 more'),b=>{
+   desc.textContent=tr('А если сменить ракурс, свет или причёску? Попробуй ещё 4 фото и выбери лучшее.','Try a different angle, lighting or hairstyle. Pick your favorite from 4 more photos.');
+   const breakdown=document.createElement('div');breakdown.className='fr-up-cost';
+   const rate=document.createElement('b'),credit=document.createElement('span');
+   rate.textContent=perAnalysis(q.due,4,q.currency==='XTR'?' ★':' ₽');
+   credit.textContent=tr('За пакет из 5 уже оплачено '+cash(q.paid)+' из '+cash(q.total)+'.',cash(q.paid)+' of '+cash(q.total)+' paid toward the 5-pack.');
+   breakdown.append(rate,credit);panel.append(breakdown);
+   const extra=pay(tr('Доплатить за 4','Add 4 more'),b=>{
     track('upgrade5','pick');b.remove();q.methods.forEach((m,i)=>watch(pay(m==='stars'?'Telegram Stars':m==='rub'?tr('Картой','Card'):tr('СБП','SBP'),()=>request('buy',m,q.due),i?'alt':'main'),'upgrade5',m))
    },'main');watch(extra,'upgrade5')
   }
