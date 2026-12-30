@@ -31,7 +31,7 @@ window.FRCheckout=(()=>{
       observer.unobserve(el);watched.delete(el);
       for(const event of meta){
        track(...event);
-       if(event[0]==='pro'&&!event[2])fmStep('pro_seen');
+       if(event[0]==='pro'&&!event[2])fmStep(el.closest('#frProDetails')?'pro_up_seen':'pro_seen');
       }
       if(el.closest('#teaserUpsell,#tzBar'))fmStep('offer_seen');
      }
@@ -52,7 +52,7 @@ window.FRCheckout=(()=>{
  function enable(){
   if($('frCheckoutStyles'))return;
   const css=document.createElement('link');
-  css.rel='stylesheet';css.id='frCheckoutStyles';css.href='assets/checkout/site.css?v=3';
+  css.rel='stylesheet';css.id='frCheckoutStyles';css.href='assets/checkout/site.css?v=4';
   document.head.append(css);
   $('buyWallet').textContent=tr('Тарифы','Plans');
  }
@@ -213,6 +213,31 @@ window.FRCheckout=(()=>{
   }
   document.addEventListener('visibilitychange',refresh);request('open')
  }
+ function proPrice(data){
+   const pack=data.packs?.pro;
+   if(!pack||!data.methods?.length)return null;
+   const m=(tgMini()?['stars','rub','sbp','crypto']:['rub','sbp','stars','crypto']).find(k=>data.methods.includes(k));
+   if(!m)return null;
+   const raw=m==='stars'?pack.stars:m==='crypto'?pack.rub:pack.lavaRub||pack.rub;
+   return offerPrice(raw,data.proPct||0,m)+(m==='stars'?' ★':' ₽');
+ }
+ function proBox(){
+   const box=document.createElement('section');box.className='fr-pro-preview';
+   box.innerHTML='<div class="fr-pro-head"><svg aria-hidden="true" viewBox="0 0 48 58" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M13 4h30v44H13z" opacity=".4"/><rect x="5" y="10" width="32" height="44" rx="3" fill="#201d17"/><path d="M11 26l3-8 7-3 7 3 3 8-3 9-7 5-7-5zM14 18l7 14 7-14M11 26h20M21 15v25M11 45h20M11 49h12"/></svg><h3></h3></div><p></p>';
+   return box
+ }
+ function paidPro(st,choose){
+  const price=proPrice(st);
+  if(!price||st.proLeft>0)return;
+  enable();
+  const box=proBox();box.id='frProDetails';
+  box.querySelector('h3').textContent=tr('Pro для этого фото','Pro for this photo');
+  box.querySelector('p').textContent=tr('Изучи пропорции на 3D-модели лица и сохрани личный план в PDF.','Explore your proportions on a 3D face model and save your personal plan as a PDF.');
+  const buy=button(box,tr('Выбрать Pro','Choose Pro'),price,choose,'alt');
+  if(FMPro.example&&lang()==='ru')button(box,'Посмотреть пример Pro','',proExampleFn());
+  $('aiRecs').after(box);
+  watch(buy,'pro')
+ }
  function teaser(st){
   enable();const panel=$('teaserUpsell');panel.classList.add('fr-panel');panel.classList.remove('hidden');
   panel.replaceChildren();
@@ -228,13 +253,10 @@ window.FRCheckout=(()=>{
    if(!window.FMPro||!pack||!data.methods?.length||data.proLeft>0){
     proBuy?.parentElement.remove();proBuy=null;return;
    }
-   const m=(tgMini()?['stars','rub','sbp','crypto']:['rub','sbp','stars','crypto']).find(k=>data.methods.includes(k));
-   if(!m)return;
-   const raw=m==='stars'?pack.stars:m==='crypto'?pack.rub:pack.lavaRub||pack.rub;
-   const price=offerPrice(raw,data.proPct||0,m)+(m==='stars'?' ★':' ₽');
+   const price=proPrice(data);
+   if(!price)return;
    if(proBuy){proBuy.querySelector('strong').textContent=price;return}
-   const box=document.createElement('section');box.className='fr-pro-preview';
-   box.innerHTML='<div class="fr-pro-head"><svg aria-hidden="true" viewBox="0 0 48 58" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M13 4h30v44H13z" opacity=".4"/><rect x="5" y="10" width="32" height="44" rx="3" fill="#201d17"/><path d="M11 26l3-8 7-3 7 3 3 8-3 9-7 5-7-5zM14 18l7 14 7-14M11 26h20M21 15v25M11 45h20M11 49h12"/></svg><h3></h3></div><p></p>';
+   const box=proBox();
    box.querySelector('h3').textContent=tr('Pro-разбор','Pro report');
    box.querySelector('p').textContent=tr('Полный разбор, 3D-модель лица, замеры пропорций и личный план в PDF.','Full report, 3D face model, measurements and a personal plan in PDF.');
    panel.append(box);
@@ -258,5 +280,5 @@ window.FRCheckout=(()=>{
    cta.textContent=direct.textContent=text;
   }).catch(()=>{});
  }
- return {enable,plans,methods,open,clear,teaser,track,watch,outcome};
+ return {enable,plans,methods,open,clear,teaser,paidPro,track,watch,outcome};
 })();

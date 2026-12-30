@@ -4851,6 +4851,7 @@ async function startPro() {
     var pd = FMPro.fromReport(rep.text, d.text, ms, ru, src.work);
     pd.lm = src.lm; pd.matrix = src.matrix; pd.work = src.work;
     FMPro.mountWeb(pd);
+    document.getElementById("frProDetails")?.remove();
     proSave(rep, d.text, src, ru, pd.date);
     refreshAccount();
   } catch (e) { w.fail(t("proFail")); }
@@ -4915,19 +4916,21 @@ function proAfterReport() {
   Promise.all([fetchStatus(true), proSource()]).then(function (got) {
     var st = got[0], src = got[1];
     if (st.error || rep !== _lastReport || !st.packs || !st.packs.pro) return;
-    if(st.checkoutV2 && window.FRCheckout && !st.proLeft){
-      const detail=document.createElement("details");
-      detail.id="frProDetails";
-      const head=document.createElement("summary");
-      head.textContent=lang()==="ru"?"Подробнее о Pro":"Explore Pro";
-      detail.append(head);
-      const buy=document.createElement("button");buy.className="fr-btn alt";
-      const price=offerPrice(st.methods.some(m=>m!=="stars")?st.packs.pro.lavaRub:st.packs.pro.stars,st.proPct,"stars");
-      buy.textContent=t("proTitle")+" · "+price+(st.methods.some(m=>m!=="stars")?" ₽":" ★");
-      buy.onclick=()=>openProPay();detail.append(buy);
-      document.getElementById("frProDetails")?.remove();
-      document.getElementById("aiRecs").after(detail);
-      window.FRCheckout.watch?.(buy,"pro");
+    document.getElementById("frProDetails")?.remove();
+    if(st.checkoutV2 && window.FRCheckout?.paidPro && !st.proLeft){
+      if(!src || document.getElementById("aiReport").classList.contains("hidden"))return;
+      FRCheckout.paidPro(st, function(b){
+        if(b.disabled || rep!==_lastReport)return;
+        fmStep("pro_up_pick");
+        b.disabled=true;
+        fetchStatus(true).then(function(fresh){
+          if(!b.isConnected || rep!==_lastReport)return;
+          if(fresh.error){showPaywall("auth");return}
+          if(fresh.proLeft>0)return startPro();
+          if(!fresh.packs?.pro || !fresh.methods?.length){toast(t("netErr"));return}
+          showPaywall("pay",fresh,"pro");
+        }).catch(function(){toast(t("netErr"))}).finally(function(){b.disabled=false});
+      });
       return;
     }
     var ru = lang() === "ru", p = st.packs.pro, ms = st.methods || [];

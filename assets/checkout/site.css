@@ -40,7 +40,11 @@
 body:has(#teaserUpsell:not(.hidden)) #potGuideBtn{display:block!important}
 @media(max-width:420px){#tzBar .tz-bar-tx{font-size:11px}#tzBar button{font-size:13px}}
 #frDetails summary{color:#d8bf93;font:500 14px Onest;cursor:pointer;padding:14px}
-#frProDetails{max-width:440px;text-align:center;margin:auto;font:14px Onest}
+#frProDetails{box-sizing:border-box;width:min(100%,440px);margin:22px auto 26px;padding:20px clamp(16px,5vw,24px) 10px;text-align:left;border:1px solid #514633;border-radius:22px;background:radial-gradient(ellipse at 10% 0%,#292217,transparent 58%),linear-gradient(145deg,#141413,#0e0e0e);font:400 14px/1.5 Onest,sans-serif}
+#frProDetails p{margin:10px 0 16px;color:#cabfae;font:inherit}
+#frProDetails .alt{min-height:50px}
+#frProDetails .alt:disabled{opacity:.7;cursor:progress}
+@media(prefers-reduced-motion:no-preference){#frProDetails{animation:frShow .35s both}}
 #frExtra h2{justify-content:space-between}#frExtra p{margin-bottom:10px}#frExtra button+button{margin-top:8px}
 .fr-pro-preview{margin-top:12px;padding-top:22px;border-top:1px solid #dec38f38;background:radial-gradient(ellipse at 12% 0%,#cda55d0d,transparent 60%)}
 .fr-pro-head{display:flex;align-items:center;gap:12px;color:#eaca92}
