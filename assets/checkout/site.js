@@ -5,7 +5,7 @@ window.FRCheckout=(()=>{
  // Count exposure once per UTC day and tab. Invoice outcomes count attempts, including retries.
  const counted=new Set(),watched=new Map();
  let observer;
- function track(pack,step,method=''){
+ function track(pack,step,method='',meta){
   try{
    const token=getAccount()?.token;
    if(!token)return;
@@ -15,7 +15,7 @@ window.FRCheckout=(()=>{
     try{if(sessionStorage.getItem(key))return;sessionStorage.setItem(key,'1')}catch{}
     counted.add(key);
    }
-   const payload=JSON.stringify({token,pack,step,method});
+   const payload=JSON.stringify({token,pack,step,method,...(meta||{})});
    fetch(WORKER_URL+'/checkout-event',{method:'POST',body:payload,keepalive:true,credentials:'omit',redirect:'error'}).catch(()=>{});
   }catch{}
  }
@@ -45,9 +45,13 @@ window.FRCheckout=(()=>{
    watched.get(node).push([pack,method?'shown':'seen',method]);observer.observe(node);
   }catch{}
  }
- function outcome(pack,m,d){
+ function outcome(pack,m,d,meta){
+  if(meta&&['pending','missing','closed','paid','status_unknown','unavailable','changed'].includes(d?.error)){
+   track(pack,d.error,m,meta);return
+  }
+  if(meta&&d?.recovered)track(pack,'recovered',m);
   const code=d?.error;
-  track(pack,code==='price_changed'?'price':code==='auth'||code==='guest'?'access':code==='invoice'?'provider':code||!d?.link?'invalid':'invoice',m);
+  track(pack,code==='price_changed'?'price':code==='auth'||code==='guest'?'access':code==='invoice'?'provider':code||!d?.link?'invalid':'invoice',m,meta);
  }
  function enable(){
   if($('frCheckoutStyles'))return;

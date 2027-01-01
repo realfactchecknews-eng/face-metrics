@@ -3485,3 +3485,10 @@ body:has(#landingSection.landing-visible) #langBtn {opacity:1;pointer-events:aut
  #landingSection .lc-br{bottom:14px;right:12px}
  .fr-hero .land-brand{font-size:10px}
 }
+
+/* Keep the price and method intact on a recoverable invoice failure. */
+.fr-bill-note{font:450 14px/1.45 Onest,sans-serif;color:#f0d7a6;text-align:center;padding:2px 6px 6px}
+.fr-bill-note:empty{display:none}
+.fr-bill-spin{display:inline-block;width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;flex:none}
+@media(prefers-reduced-motion:no-preference){.fr-bill-spin{animation:frBillTurn .85s linear infinite}@keyframes frBillTurn{to{transform:rotate(360deg)}}}
+#pwActions:has([aria-busy=true]) button:disabled:not([aria-busy]){opacity:.55}

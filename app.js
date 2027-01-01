@@ -4647,41 +4647,97 @@ function refreshAccount() {
 // Покупка кредитов: воркер создаёт Stars-инвойс, открываем в Telegram.
 // location.href вместо window.open — попап после fetch блокируется на мобилах
 // (из-за этого кнопки покупки казались «некликабельными»).
-// 11.12.2026: Lava создаёт счёт 7–14 с, всё это время человек смотрел на «Создаю счёт…».
-// Счёт картой/СБП просим заранее, пока открыт выбор способа; неоплаченный счёт ни на что не влияет.
-var _invPre = null;
-function invoiceReq(acc, pack, payMethod, expectedAmount) {
-  return fetch(WORKER_URL + "/buy", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: acc.token, pack: pack, expectedAmount: expectedAmount, lang: lang(), method: payMethod || "stars", src: TG_MINI ? "mini" + (/^ads_\w{1,20}$/.test(TG_MINI.start || "") ? ":" + TG_MINI.start : "") : "site" + dossierTag() + guestTag() + freeGuestTag() }),
-  }).then(function(r){ return r.json(); });
+var activeBill = null;
+function billUI(btn, pack, method, acc) {
+  const ru=lang()==='ru', trace=crypto.randomUUID(), started=Date.now();
+  const box=btn?.parentElement, original=btn?Array.from(btn.childNodes):[];
+  const buttons=box?Array.from(box.querySelectorAll('button:not(:disabled)')):[];
+  const note=document.createElement('div');
+  note.className='fr-bill-note';note.setAttribute('role','status');
+  box?.querySelector('.fr-bill-note')?.remove();
+  if(btn)btn.after(note);
+  const marker=['fr-check',acc.user?.id||'guest',pack,method].join(':');
+  let checkOnly=false;
+  try{checkOnly=Number(sessionStorage.getItem(marker))>Date.now()}catch{}
+  const flag=on=>{
+    try{if(on)sessionStorage.setItem(marker,String(Date.now()+600000));else sessionStorage.removeItem(marker)}catch{}
+  };
+  flag(true);
+  for(const b of buttons)b.disabled=true;
+  if(btn){
+    btn.setAttribute('aria-busy','true');
+    const spinner=document.createElement('span');spinner.className='fr-bill-spin';
+    btn.replaceChildren(spinner,document.createTextNode(checkOnly?(ru?'Проверяем счёт…':'Checking invoice…'):t('invoiceCreating')));
+  }
+  const timer=setTimeout(()=>{note.textContent=ru?'Ждём ответ платёжного сервиса. Повторно нажимать не нужно.':'Waiting for the payment service. No need to tap again.'},4500);
+  const messages={
+    paid:['Счёт оплачен. Обновляем баланс…','Already paid. Updating balance…'],
+    pending:['Счёт ещё создаётся. Через несколько секунд нажми тот же способ ещё раз.','Still preparing. Try the same method in a few seconds.'],
+    status_unknown:['Статус пока недоступен. Выбери тот же способ позже, чтобы проверить счёт.','Status unavailable. Try the same method later to check this invoice.'],
+    missing:['Активного счёта нет. Выбери способ, чтобы создать новый.','No active invoice. Choose a method to create one.'],
+    closed:['Счёт закрыт. Выбери способ ещё раз.','Invoice closed. Choose a method again.'],
+    changed:['Сумма изменилась. Проверь цену и повтори.','Amount changed. Check the price and try again.'],
+    access:['Войди заново и повтори оплату.','Sign in again before paying.'],
+    invoice:['Не удалось создать счёт. Попробуй ещё раз или выбери другой способ.','Could not create an invoice. Try again or choose another method.'],
+    offline:['Нет интернета. После подключения нажми тот же способ, чтобы проверить счёт.','Offline. Reconnect and select the same method to check your invoice.'],
+    open_error:['Не удалось открыть оплату. Нажми тот же способ, чтобы вернуться к счёту.','Could not open payment. Choose the same method to return to the invoice.']
+  };
+  return {trace,method,checkOnly,http:0,
+    meta(){return {trace,elapsed:Date.now()-started,http:this.http}},
+    finish(reason){
+      clearTimeout(timer);
+      for(const b of buttons)b.disabled=false;
+      if(btn){btn.removeAttribute('aria-busy');btn.replaceChildren(...original)}
+      if(!reason||['invoice','paid','missing','closed','changed','access','price_changed'].includes(reason))flag(false);
+      if(!reason||reason==='price_changed')note.remove();
+      else note.textContent=(messages[reason]||['Ответ не получен. Нажми тот же способ, чтобы проверить счёт.','No response. Select the same method to check the invoice.'])[ru?0:1];
+    }
+  };
 }
-function prefetchInvoice(pack, payMethod, expectedAmount) {
-  var acc = getAccount();
-  if (!acc || (payMethod !== "rub" && payMethod !== "sbp")) return;
-  var key = acc.token + ":" + pack + ":" + payMethod + ":" + expectedAmount;
-  if (_invPre && _invPre.key === key && Date.now() - _invPre.t < 600000) return;
-  var p = invoiceReq(acc, pack, payMethod, expectedAmount);
-  _invPre = { key: key, t: Date.now(), p: p };
-  p.then(function (d) { if (!d || d.error || !d.link) _invPre = null; }, function () { _invPre = null; });
+function invoiceReq(acc, pack, payMethod, expectedAmount) {
+  const bill=activeBill;
+  const controller=bill?new AbortController():null;
+  const timer=bill?setTimeout(()=>controller.abort(),35000):null;
+  return fetch(WORKER_URL + (bill?.checkOnly?"/buy/check":"/buy"), {
+    ...(bill?{signal:controller.signal}:{}),
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...(bill?{trace:bill.trace,checkOnly:bill.checkOnly}:{}), token: acc.token, pack: pack, expectedAmount: expectedAmount, lang: lang(), method: payMethod || "stars", src: TG_MINI ? "mini" + (/^ads_\w{1,20}$/.test(TG_MINI.start || "") ? ":" + TG_MINI.start : "") : "site" + dossierTag() + guestTag() + freeGuestTag() }),
+  }).then(async function(r){
+    if(!bill)return r.json();
+    bill.http=r.status;
+    if(!r.ok)throw {reason:'http'};
+    try{return await r.json()}catch(e){if(controller.signal.aborted)throw e;throw {reason:'decode'}}
+  }).catch(e=>{throw {reason:e?.reason||(controller?.signal.aborted?'timeout':navigator.onLine===false?'offline':'network')}})
+    .finally(()=>clearTimeout(timer));
 }
 function buyPack(pack, btn, payMethod, expectedAmount) {
   var acc = getAccount();
   if (!acc) { backToUploadTop(); return; }
+  if(activeBill)return;
   const payStats=window.FRCheckout, chosen=payMethod||"stars";
+  const bill=(chosen==="rub"||chosen==="sbp")?billUI(btn,pack,chosen,acc):null;
+  activeBill=bill;
+  let failure=null;
   payStats?.track?.(pack,"pick");
-  payStats?.track?.(pack,"attempt",chosen);
+  payStats?.track?.(pack,"attempt",chosen,bill?.meta());
   let awaitingInvoice=true;
-  if (btn) { btn.disabled = true; btn.textContent = t("invoiceCreating"); }
+  if (btn && !bill) { btn.disabled = true; btn.textContent = t("invoiceCreating"); }
   // Pro: вкладку открываем сразу в клике (после fetch её заблокирует), чтобы страница с отчётом
   // и фото осталась — иначе после возврата пришлось бы заново скачивать и разбирать снимок.
-  var win = pack === "pro" && !tgMini() ? window.open("", "_blank") : null;
-  var key = acc.token + ":" + pack + ":" + payMethod + ":" + expectedAmount, pre = _invPre && _invPre.key === key && Date.now() - _invPre.t < 600000 ? _invPre.p : null;
-  _invPre = null;   // одна ссылка — одна попытка оплаты
-  (pre || invoiceReq(acc, pack, payMethod, expectedAmount)).then(function(d){
+  var win = null;
+  if(pack==="pro"&&!tgMini())try{win=window.open("", "_blank")}catch{}
+  return invoiceReq(acc, pack, payMethod, expectedAmount).then(function(d){
     awaitingInvoice=false;
-    payStats?.outcome?.(pack,chosen,d);
-    if (btn) btn.disabled = false;
+    if(bill && (getAccount()?.token!==acc.token || (btn && (!btn.isConnected || btn.closest('#paywall.hidden'))))){
+      payStats?.track?.(pack,'abandoned',chosen,bill.meta());
+      if(win)win.close();
+      failure='status_unknown';return;
+    }
+    if(!d||typeof d!=="object")d={error:'invalid'};
+    payStats?.outcome?.(pack,chosen,d,bill?.meta());
+    if (btn&&!bill) btn.disabled = false;
+    if(bill&&d.error)failure=['auth','guest'].includes(d.error)?'access':d.error;
+    if(d.error==='paid'){if(win)win.close();_payStartedAt=Date.now();refreshAccount();pwRecheck(true);return}
     if (d.error === "price_changed") {
       if (win) win.close();
       var mode = _pwMode;
@@ -4693,9 +4749,9 @@ function buyPack(pack, btn, payMethod, expectedAmount) {
       }).catch(function () { if (btn) btn.textContent = t("invoiceErr"); });
       return;
     }
-    if (d.error || !d.link) { if (win) win.close(); if (btn) btn.textContent = t("invoiceErr"); return; }
+    if (d.error || !d.link) { if (win) win.close(); if (btn&&!bill) btn.textContent = t("invoiceErr"); failure=failure||"invalid";return; }
     fmStep("invoice_ok");
-    if (btn) btn.textContent = t("invoiceOpening");
+    if (btn&&!bill) btn.textContent = t("invoiceOpening");
     var W = tgMini();
     // Оплата уходит за пределы страницы (Lava во внешнем браузере из мини-аппа, новая вкладка, переход).
     // Мини-апп при возврате может перезапуститься, и фото из памяти пропадает: 12.12.2026 человек
@@ -4725,7 +4781,12 @@ function buyPack(pack, btn, payMethod, expectedAmount) {
       if (pw && !pw.classList.contains("hidden")) pwRecheck(true);
       if (++tries >= 120) clearInterval(iv);
     }, 5000);
-  }).catch(function(){ payStats?.track?.(pack,awaitingInvoice?"network":"open_error",chosen); if (win) win.close(); if (btn) { btn.disabled = false; btn.textContent = t("netErr"); } });
+  }).catch(function(e){
+    failure=awaitingInvoice?(e?.reason||"network"):"open_error";
+    payStats?.track?.(pack,failure,chosen,bill?.meta());
+    if (win) win.close();
+    if (btn&&!bill) { btn.disabled = false; btn.textContent = t("netErr"); }
+  }).finally(()=>{if(bill){activeBill=null;bill.finish(failure)}});
 }
 
 (function initAccount() {
@@ -5161,8 +5222,7 @@ function showPaywall(state, st, mode, direct) {
       actions.innerHTML = "";
       title.textContent = (home === renderTeaser && { p1: t("tzOpen"), p5: t("tzFive") }[id]) || (id === "pro" ? t("proTitle") : packNames[id]) || t("pwPickPack");
       sub.textContent = t("pwPickMethod");
-      var firstCard = avail.find(function (m) { return m === "rub" || m === "sbp"; });
-      if (firstCard) prefetchInvoice(id, firstCard, payPrice(id, p, firstCard));
+
       avail.forEach(function (m) {
         var was = payPrice(id, p, m) < rawPrice(p, m) ? " <s class='pw-was'>" + rawPrice(p, m) + unitOf(m) + "</s>" : "";
         btn(methodNames[m] + " — " + was + " " + payPrice(id, p, m) + unitOf(m), "pw-btn pw-btn-main", function (b) { buyPack(id, b, m, payPrice(id, p, m)); });
