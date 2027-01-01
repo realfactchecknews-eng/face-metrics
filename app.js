@@ -671,7 +671,7 @@ function runIntro() {
   }
   // Вход мог завершиться, пока вкладка была выгружена: аккаунт уже сохранён, фото ждёт.
   // Иначе фото поднимет onLoginSuccess, когда допишется опрос входа.
-  function afterJump() { jumpToAnalysis(); if (getAccount()) resumeSavedAnalysis(); }
+  function afterJump() { jumpToAnalysis(); if (getAccount() && !loginTask) resumeSavedAnalysis(); }
 }
 
 // Deferred app.js has a complete DOM. Start a fresh landing as soon as its
@@ -2514,7 +2514,7 @@ async function callAI(metrics, shapeInfo) {
     renderAIReport(reportText, false, !!data.teaser, data.freeTip);
     window.FRCheckout?.open(_upgradeReportId);
     aiReport.classList.remove("hidden");
-    fmStep("result");
+    fmStep("result");loginMark("result");
     // Pro строится поверх нейтрального текста (не дерзкого): числа те же, а проза ровнее.
     _lastReport = data.teaser ? null : { text: data.text || "", images: images };
     if (_lastReport) proAfterReport();
@@ -4452,109 +4452,172 @@ if (TG_MINI) {
     var acc = getAccount(), uid = null;
     try { uid = JSON.parse(new URLSearchParams(TG_MINI.initData).get("user")).id; } catch (e) {}
     if (acc && acc.user && uid && acc.user.id === uid) return;
+    loginMark("mini_start","mini");
     fetch(WORKER_URL + "/auth-webapp", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ initData: TG_MINI.initData }),
+      body: JSON.stringify({ initData: TG_MINI.initData, trace:loginJourney?.trace }),
     }).then(function (r) { return r.json(); }).then(function (st) {
-      if (!st || !st.token) return;   // не вышло — остаётся обычный вход через бота
+      if (!st || !st.token) {loginMark("mini_error");return;}   // не вышло — остаётся обычный вход через бота
       saveAccount(st);
       renderAccount(st);
-      onLoginSuccess(st);
-    }).catch(function () {});
+      loginMark("mini_ok");onLoginSuccess(st);
+    }).catch(function () {loginMark("mini_error");});
   })();
 }
 
 var TG_LOGIN_PENDING_KEY = "fm-login-pending";
 var TG_LOGIN_PENDING_MAX_MS = 5 * 60 * 1000; // 5 минут — окно на возврат из Telegram
 
-function startTgLogin(btn) {
-  var code = crypto.randomUUID();
-  localStorage.setItem(TG_LOGIN_PENDING_KEY, JSON.stringify({ code: code, ts: Date.now() }));
-  // Вход начат с гейта анализа: фото пока только в памяти вкладки. Встроенный браузер
-  // Telegram уходит со страницы, айфон выгружает вкладку, пока человек в Telegram, —
-  // и раньше после входа приходилось загружать фото заново.
-  if (_afterGate === startAI && _pendingAnalysis) saveResumePhotos();
-  if (tgMini()) {
-    tgMini().openTelegramLink("https://t.me/" + TG_BOT_USERNAME + "?start=" + code);
-  } else if (isTgInAppBrowser()) {
-    location.href = "https://t.me/" + TG_BOT_USERNAME + "?start=" + code;
-  } else {
-    // window.open СИНХРОННО в клике — иначе мобильные браузеры режут попап.
-    window.open("https://t.me/" + TG_BOT_USERNAME + "?start=" + code, "_blank");
-  }
-  pollTgLogin(code, btn);
-}
-
-function pollTgLogin(code, btn) {
-  if (btn) {
-    btn.disabled = true;
-    btn.style.flexDirection = "column";
-    btn.style.gap = "2px";
-    btn.innerHTML = "<span><span class='tg-spin'></span> " + t("waitTg") + "</span>" +
-      "<small style='display:block;font-weight:400;font-size:0.72em;opacity:0.8;letter-spacing:normal'>" + t("waitTgHint") + "</small>";
-  }
-  if (_authPollTimer) clearInterval(_authPollTimer);
-  var tries = 0;
-  function tick() {
-    tries++;
-    if (tries > 200) { // ~5 мин — покрывает возврат из встроенного браузера ТГ
-      clearInterval(_authPollTimer); _authPollTimer = null;
-      localStorage.removeItem(TG_LOGIN_PENDING_KEY);
-      if (btn) { btn.disabled = false; btn.style.flexDirection = ""; btn.style.gap = ""; btn.innerHTML = t("loginBtn"); }
-      return;
+var loginJourney, loginTask;
+function loginMark(step,surface) {
+  try {
+    if(surface){
+      var ua=navigator.userAgent;
+      var src=window.fmVisitSource?fmVisitSource(TG_MINI ? TG_MINI.start||"" : null):"other";
+      loginJourney={trace:crypto.randomUUID().replace(/-/g,"").slice(0,24),ts:Date.now(),surface:surface,
+        source:src.split("_")[0],device:/iPhone|iPad|iPod/.test(ua)?"ios":/Android/.test(ua)?"android":"desktop",
+        browser:isTgInAppBrowser()||TG_MINI?"tg":/YaBrowser/.test(ua)?"yandex":/Chrome|CriOS/.test(ua)?"chrome":/Firefox|FxiOS/.test(ua)?"firefox":/Safari/.test(ua)?"safari":"other"};
     }
-    fetch(WORKER_URL + "/authpoll", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: code, guest: guestToken() }),
-    }).then(function(r){ return r.json(); }).then(function(st){
-      if (st && st.token) {
-        if (guestToken()) fmStep("gp_link");
-        clearInterval(_authPollTimer); _authPollTimer = null;
-        localStorage.removeItem(TG_LOGIN_PENDING_KEY);
-        saveAccount(st);
-        renderAccount(st);
-        // Без перезагрузки: она стирала фото и замеры из памяти, а onLoginSuccess к этому
-        // моменту уже продолжал анализ. Состояние аккаунта обновляется на месте.
-        onLoginSuccess(st);
-      }
-    }).catch(function(){});
-  }
-  // Первый опрос НЕ делаем сразу: в этот момент юзер только уходит в Telegram,
-  // нажать Start ещё не успел, а промах KV кеширует имя ключа в колокации.
-  // Ждём полторы секунды — за это время переключение обычно уже произошло.
-  _authPollTimer = setInterval(tick, 1500);
+    if(!loginJourney||Date.now()-loginJourney.ts>1800000)return;
+    navigator.sendBeacon(WORKER_URL+"/login-event",JSON.stringify({...loginJourney,step:step}));
+    if(step==="result")loginJourney=null;
+  }catch(e){}
+}
+function loginText(ru,en){return lang()==="ru"?ru:en;}
+function launchTg(code){
+  var link="https://t.me/"+TG_BOT_USERNAME+"?start="+code;
+  try {
+    if(tgMini())tgMini().openTelegramLink(link);
+    else if(isTgInAppBrowser())location.href=link;
+    else if(!window.open(link,"_blank"))return false;
+    return true;
+  }catch(e){return false;}
+}
+function startTgLogin(btn) {
+  if(loginTask)loginTask.stop();
+  if(!loginJourney || !_pendingAnalysis || Date.now()-loginJourney.ts>300000 || loginJourney.started)
+    loginMark("click",TG_MINI?"mini":guestToken()?"guest":_pendingAnalysis?"gate":"account");
+  else loginMark("click");
+  if(loginJourney)loginJourney.started=true;
+  var trace=loginJourney?.trace||crypto.randomUUID().replace(/-/g,"").slice(0,24);
+  var code="l2-"+trace+"-"+crypto.randomUUID().replace(/-/g,"");
+  var pending={code:code,proof:crypto.randomUUID(),ts:Date.now(),journey:loginJourney};
+  try {localStorage.setItem(TG_LOGIN_PENDING_KEY,JSON.stringify(pending));}
+  catch(e){loginMark("storage");toast(loginText("Разреши хранение данных сайта для входа","Enable site storage to sign in"),6000);return;}
+  if (_afterGate === startAI && _pendingAnalysis) saveResumePhotos();
+  pollTgLogin(code,btn,pending);
+  loginTask.open();
 }
 
-// Если страницу пересобрало (вернулись из встроенного браузера ТГ) — докручиваем
-// незавершённый логин автоматически, без повторного нажатия кнопки.
-function resumeTgLoginIfPending() {
-  if ((getAccount() && !guestToken()) || _authPollTimer) return;
-  var raw = localStorage.getItem(TG_LOGIN_PENDING_KEY);
-  if (!raw) return;
-  var pending; try { pending = JSON.parse(raw); } catch (e) { return; }
-  if (!pending || !pending.code || Date.now() - pending.ts > TG_LOGIN_PENDING_MAX_MS) {
-    localStorage.removeItem(TG_LOGIN_PENDING_KEY);
-    return;
+function pollTgLogin(code,btn,pending) {
+  var panel;
+  // A reloaded tab may have no visible account or paywall button.
+  if(!btn){
+    panel=document.createElement("section");
+    panel.style.cssText="position:fixed;z-index:10001;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(360px,92vw);display:grid;gap:8px;padding:14px;box-sizing:border-box;border:1px solid #ffffff30;border-radius:20px;background:#13141b;color:white;box-shadow:0 10px 40px #0006";
+    btn=document.createElement("button");btn.type="button";btn.className="tg-login-btn";
+    var cancel=document.createElement("button");cancel.type="button";cancel.className="pw-btn pw-btn-ghost";
+    cancel.textContent=loginText("Отменить вход","Cancel sign-in");cancel.onclick=stop;
+    panel.append(btn,cancel);
+    setTimeout(function(){if(loginTask===task)document.body.appendChild(panel);},1800);
   }
-  var wrap = document.getElementById("tgLoginWrap");
-  var btn = wrap ? wrap.querySelector(".tg-login-btn") : null;
-  pollTgLogin(pending.code, btn);
+  var old=btn?.innerHTML,box=document.createElement("div"),note=document.createElement("small");
+  var busy=false,failures=0,controller,task=loginTask={stop:stop,open:open,check:tick};
+  var check=document.createElement("button");
+  var hint=loginText("Нажми START в боте и вернись в эту вкладку","Press START in the bot and return to this tab");
+  function retry(e){e.preventDefault();e.stopImmediatePropagation();loginMark("reopen");open();}
+  function open(){
+    note.textContent=hint;
+    if(Date.now()-pending.ts>=TG_LOGIN_PENDING_MAX_MS)return expire();
+    if(!launchTg(code)){
+      loginMark("blocked");
+      note.textContent=loginText("Telegram не открылся? Разреши всплывающие окна или открой ссылку ниже.","Allow pop-ups or use the link below.");
+      var a=document.createElement("a");a.textContent=loginText("Перейти в Telegram","Continue to Telegram");
+      a.href="https://t.me/"+TG_BOT_USERNAME+"?start="+code;a.style.cssText="display:block;color:inherit;text-decoration:underline";
+      note.appendChild(a);
+    }
+  }
+  if(btn){
+    btn.textContent=loginText("Открыть Telegram ещё раз","Reopen Telegram");
+    btn.addEventListener("click",retry,true);
+    box.style.cssText="display:grid;gap:8px;width:100%;text-align:center;grid-column:1/-1";
+    note.setAttribute("role","status");note.textContent=hint;note.style.cssText="font-size:13px;line-height:1.45;white-space:normal";
+    check.type="button";check.className=btn.classList.contains("fr-btn")?"fr-btn link":"pw-btn pw-btn-ghost";
+    check.textContent=loginText("Я уже вошёл — проверить","Check sign-in");
+    check.onclick=function(){loginMark("manual");tick(true);};
+    box.append(note,check);btn.after(box);
+  }
+  function stop(){
+    if(loginTask!==task)return;
+    clearInterval(_authPollTimer);_authPollTimer=null;loginTask=null;
+    if(controller)controller.abort();
+    box.remove();if(panel)panel.remove();
+    if(btn){btn.removeEventListener("click",retry,true);btn.innerHTML=old;}
+    try{if(JSON.parse(localStorage.getItem(TG_LOGIN_PENDING_KEY)||"null")?.code===code)localStorage.removeItem(TG_LOGIN_PENDING_KEY);}catch(e){}
+  }
+  function expire(){
+    loginMark("timeout");stop();toast(loginText("Время входа истекло. Нажми вход ещё раз.","Sign-in expired. Please start again."),6000);
+  }
+  async function tick(manual){
+    if(loginTask!==task)return;
+    if(Date.now()-pending.ts>=TG_LOGIN_PENDING_MAX_MS)return expire();
+    if(busy||document.hidden)return;
+    busy=true;controller=new AbortController();
+    var timeout=setTimeout(()=>controller.abort(),9000);
+    try{
+      var r=await fetch(WORKER_URL+"/authpoll",{method:"POST",headers:{"Content-Type":"application/json"},
+        signal:controller.signal,body:JSON.stringify({code:code,proof:pending.proof,guest:guestToken()})});
+      if(!r.ok)throw Error("network");
+      var st=await r.json();
+      if(loginTask!==task)return;
+      if(st.error==="expired"||st.error==="code")return expire();
+      if(!st.token){
+        if(!st.pending)throw Error("status");
+        if(manual)note.textContent=loginText("Пока нет подтверждения. Нажми START в боте.","Still waiting. Press START in the bot.");
+        return;
+      }
+      var guest=guestToken();
+      try{saveAccount(st);}catch(e){loginMark("storage");if(!frontImg)throw e;clearResumePhotos();saveAccount(st);}
+      if(guest)fmStep("gp_link");
+      loginMark("saved");stop();
+      renderAccount(st);
+      onLoginSuccess(st);
+    }catch(e){
+      if(loginTask!==task)return;
+      if(!failures++)loginMark("network");
+      note.textContent=loginText("Не удалось проверить вход. Пробуем ещё раз…","Unable to check sign-in. Retrying…");
+    }finally{clearTimeout(timeout);busy=false;}
+  }
+  _authPollTimer=setInterval(tick,2000);
+}
+
+function resumeTgLoginIfPending() {
+  if(loginTask){loginMark("return");loginTask.check();return;}
+  var pending;
+  try{pending=JSON.parse(localStorage.getItem(TG_LOGIN_PENDING_KEY)||"null");}catch(e){return;}
+  if(!pending?.code)return;
+  loginJourney=pending.journey;
+  if(Date.now()-pending.ts>=TG_LOGIN_PENDING_MAX_MS){
+    localStorage.removeItem(TG_LOGIN_PENDING_KEY);loginMark("expired");return;
+  }
+  loginMark("return");
+  pollTgLogin(pending.code,null,pending);
+  loginTask.check();
 }
 document.addEventListener("visibilitychange", function() {
-  if (document.visibilityState === "visible") resumeTgLoginIfPending();
+  if(document.visibilityState==="visible")resumeTgLoginIfPending();
 });
 
 // Логин прошёл. Три случая: анализ ждёт за гейтом на этой же странице — продолжаем его;
 // страницу перезагрузило, пока человек был в Telegram, — поднимаем сохранённое фото;
 // вход был не из анализа — просто освежаем то, что зависит от аккаунта.
 function onLoginSuccess(st) {
-  refreshAccount();
   var pw = document.getElementById("paywall");
   if (pw && !pw.classList.contains("hidden")) {
     // Страница жива и анализ ждёт за гейтом — сохранённая копия фото больше не нужна.
     if (_afterGate === startAI && _pendingAnalysis) clearResumePhotos();
     fmStep("auth_ok"); if (dossierSeen()) fmStep("auth_ok_d"); if (guestPaySeen()) fmStep("auth_ok_g");
-    pwRecheck();
+    pwRecheck(false,st);
     return;
   }
   if (resumeSavedAnalysis()) { fmStep("auth_ok"); if (dossierSeen()) fmStep("auth_ok_d"); if (guestPaySeen()) fmStep("auth_ok_g"); return; }
@@ -4582,7 +4645,7 @@ function saveResumePhotos() {
   var sent = _lastSentFor === frontImg ? _lastSent : null;
   // 1280 хватает и скану, и модели (ей уходит 672). Не влезло — пробуем меньше и без
   // отправленных картинок, а если и так нет места, вход работает как раньше, без продолжения.
-  [[1280, 0.9, sent], [900, 0.85, sent], [900, 0.85, null]].some(function (q) {
+  var stored = [[1280, 0.9, sent], [900, 0.85, sent], [900, 0.85, null]].some(function (q) {
     try {
       localStorage.setItem(RESUME_KEY, JSON.stringify({
         ts: Date.now(), front: photoDataUrl(frontImg, q[0], q[1]),
@@ -4591,6 +4654,7 @@ function saveResumePhotos() {
       return true;
     } catch (e) { return false; }
   });
+  if(!stored){clearResumePhotos();loginMark("photo_error");}
 }
 
 function clearResumePhotos() { try { localStorage.removeItem(RESUME_KEY); } catch (e) {} }
@@ -4612,7 +4676,8 @@ function resumeSavedAnalysis() {
   jumpToAnalysis();
   function load(src, cb) { var im = new Image(); im.onload = function(){ cb(im); }; im.onerror = function(){ cb(null); }; im.src = src; }
   load(d.front, function (front) {
-    if (!front) return;
+    if (!front) {loginMark("photo_error");backToUploadTop();toast(loginText("Вход выполнен. Загрузи фото ещё раз.","Signed in. Please upload the photo again."),5000);return;}
+    loginMark("restored");
     load(d.side || "", function (side) {
       frontImg = front;
       sideImg = d.side ? side : null;
@@ -4864,6 +4929,7 @@ function gateThenAI(metrics, shapeInfo) {
   _afterGate = startAI;
   fetchStatus(false).then(function(st) {
     if (st.error) {
+      loginMark("gate",TG_MINI?"mini":"gate");
       fmStep("gate_auth");
       // Половине посетителей сначала досье (см. «ДОССЬЕ ДО ВХОДА»); не открылось — гейт как раньше.
       if (dossierOn() && fmDossier.show()) { fmStep("gate_auth_d"); return; }
@@ -5041,7 +5107,7 @@ function runAfterGate() { fmDossier.close(); var f = _afterGate; _afterGate = nu
 
 function startAI() {
   if (!_pendingAnalysis) return;
-  fmStep("ai_start");
+  fmStep("ai_start");loginMark("analysis");
   var p = _pendingAnalysis; _pendingAnalysis = null;
   _lastAnalysis = p;
   callAI(p.metrics, p.shapeInfo);
@@ -5106,7 +5172,7 @@ function renderGateGeo() {
 var _pwSubSeen = false; // видел гейт подписки — значит подписка после него считается шагом sub_ok
 var _pwAllPacks = false;
 function showPaywall(state, st, mode, direct) {
-  if (state === "sub") _pwSubSeen = true;
+  if (state === "sub") { _pwSubSeen = true;loginMark("sub"); }
   _pwMode = state === "pay" ? (mode || null) : null;
   // Сбой украшения не должен закрывать путь к входу и оплате.
   try { renderGateGeo(); } catch (e) { console.error(e); }
@@ -5352,14 +5418,14 @@ function hidePaywall() {
 
 // Перепроверка доступа (свежая проверка подписки) → генерим или обновляем пейволл.
 var _payStartedAt = 0;
-function pwRecheck(silent) {
-  if (_gateBusy) return;
+function pwRecheck(silent,confirmed) {
+  if (_gateBusy && !confirmed) return;
   _gateBusy = true;
-  fetchStatus(true).then(function(st) {
+  (confirmed ? Promise.resolve(confirmed) : fetchStatus(true)).then(function(st) {
     _gateBusy = false;
     if (st.error) { if (!silent) showPaywall("auth"); return; }
     renderAccount(st);
-    if (st.subscribed && _pwSubSeen) fmStep("sub_ok");
+    if (st.subscribed && _pwSubSeen) {fmStep("sub_ok");loginMark("sub_ok");}
     var ok = _proWanted ? st.proLeft > 0 : ((st.unlimUntil && st.unlimUntil > Date.now()) || st.freeLeft > 0 || st.credits > 0);
     if (ok) { hidePaywall(); runAfterGate(); }
     else if (!silent && Date.now() - _payStartedAt < 15 * 60000) {
@@ -5373,7 +5439,15 @@ function pwRecheck(silent) {
       if (_pendingAnalysis) fmStep("gate_" + gs);
       showPaywall(gs, st, gs === "pay" ? _pwMode : null);
     }
-  }).catch(function(){ _gateBusy = false; });
+  }).catch(function(){
+    _gateBusy = false;
+    if(!silent){
+      loginMark("status_error");
+      var retry=document.querySelector("#pwActions .pw-btn-ghost");
+      if(retry && retry.textContent===t("pwChecking"))retry.textContent=t("pwSubCheck");
+      toast(t("netErr"),4500);
+    }
+  });
 }
 
 // Вернулся из приложения банка или из Lava — сразу проверить оплату, не ждать следующего тика опроса.
@@ -5384,6 +5458,7 @@ document.addEventListener("visibilitychange", function () {
 (function initPaywall() {
   var x = document.getElementById("pwClose");
   if (x) x.addEventListener("click", function(){
+    if(loginTask)loginTask.stop();
     if (_pwMode === "teaser" || _pwMode === "pro") { hidePaywall(); _afterGate = null; _pwMode = null; setProWanted(false); return; }   // остаёмся на своём результате
     if (fmDossier.isOpen()) { hidePaywall(); return; }   // закрыли вход поверх досье — остаёмся в досье
     hidePaywall();
@@ -5468,9 +5543,11 @@ function guestTag() { try { var v = localStorage.getItem("fm-guestpay"); return 
 function guestPaySeen() { try { return sessionStorage.getItem("fm-gp-seen") === "1"; } catch (e) { return false; } }
 function guestToken() { var a = getAccount(); return a && a.user && a.user.guest ? a.token : null; }
 function guestStart(b) {
+  loginMark("guest_click");
+  if(loginTask)loginTask.stop();
   fmStep("gp_pay");
   b.disabled = true;
-  fetch(WORKER_URL + "/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+  fetch(WORKER_URL + "/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({trace:loginJourney?.trace}) })
     .then(function (r) { return r.json(); })
     .then(function (st) {
       b.disabled = false;

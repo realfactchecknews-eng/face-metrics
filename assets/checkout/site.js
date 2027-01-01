@@ -115,7 +115,10 @@ window.FRCheckout=(()=>{
    if(!st.guest)button(actions,tr('Безлимиты','Unlimited plans'),'',()=>{
     page(tr('Безлимиты','Unlimited plans'));['h1','d1','m1'].forEach(id=>plan(id,'alt'));button(actions,t('pwBack'),'',home)
    });
-   else button(actions,t('gpFreeShort'),'',guest)
+   else {
+     const back=button(actions,t('gpFreeShort').replace(TG_IC,'').trim(),'',guest);
+     back.insertAdjacentHTML('afterbegin',TG_IC+' ');
+   }
   }
   paid()
  }
