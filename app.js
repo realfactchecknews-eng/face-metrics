@@ -632,7 +632,11 @@ function jumpToAnalysis() {
   var menu = document.getElementById("menuScreen");
   if (menu) menu.classList.add("hidden");
   document.body.classList.add("entered", "post-landing");
-  if (history.replaceState) history.replaceState(null, "", location.pathname + location.search);
+  // The async Telegram SDK reads its version and platform from the launch hash.
+  // Removing it before the SDK starts makes openInvoice fall back to WebApp 6.0.
+  if (!pendingTelegramHash || location.hash !== pendingTelegramHash) {
+    if (history.replaceState) history.replaceState(null, "", location.pathname + location.search);
+  }
 }
 
 function runIntro() {
@@ -4414,12 +4418,22 @@ var TG_MINI = (function () {
 })();
 function tgMini() { return TG_MINI && window.Telegram && window.Telegram.WebApp; }
 
+var pendingTelegramHash = TG_MINI && /(?:^#|&)tgWebAppData=/.test(location.hash) ? location.hash : "";
+function finishTelegramLaunch() {
+  var initial = pendingTelegramHash;
+  pendingTelegramHash = "";
+  if (initial && location.hash === initial && history.replaceState) {
+    try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) {}
+  }
+}
 if (TG_MINI) {
   fmStep("mini");
   (function loadSdk() {
     var sc = document.createElement("script");
     sc.src = "https://telegram.org/js/telegram-web-app.js";
+    sc.onerror = finishTelegramLaunch;
     sc.onload = function () {
+      finishTelegramLaunch();
       var W = tgMini(); if (!W) return;
       W.ready(); W.expand();
       try { W.setHeaderColor("#0a0a0a"); W.setBackgroundColor("#0a0a0a"); } catch (e) {}
